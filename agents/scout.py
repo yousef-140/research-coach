@@ -31,6 +31,12 @@ def clean_text(text: str) -> str:
     return " ".join(text.split())
 
 
+def element_text(element) -> str:
+    if element is None:
+        return ""
+    return clean_text("".join(element.itertext()))
+
+
 def classify_source_type(url: str) -> SourceType:
     host = (urlparse(url).hostname or "").lower()
     if host == "edu" or host.endswith(".edu"):
@@ -141,13 +147,15 @@ def fetch_pubmed(query: str) -> list[Source]:
     sources = []
     for article in root.findall(".//PubmedArticle"):
         pmid = article.findtext(".//PMID")
-        title = article.findtext(".//ArticleTitle")
+        title_element = article.find(".//ArticleTitle")
+        title = element_text(title_element)
         abstract_parts = article.findall(".//AbstractText")
-        abstract = clean_text(" ".join(part.text or "" for part in abstract_parts))
+        abstract = clean_text(" ".join(element_text(part) for part in abstract_parts))
         year_text = article.findtext(".//PubDate/Year")
-        journal = article.findtext(".//Journal/Title")
+        journal_element = article.find(".//Journal/Title")
+        journal = element_text(journal_element)
         doi = article.findtext(".//ArticleId[@IdType='doi']")
-        pub_types = [node.text or "" for node in article.findall(".//PublicationType")]
+        pub_types = [element_text(node) for node in article.findall(".//PublicationType")]
         if not (pmid and title and abstract):
             continue
         sources.append(Source(
