@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import re
 
 import numpy as np
 
@@ -10,19 +11,65 @@ from tools.metadata_store import MetadataStore
 
 MIN_TOPIC_RELEVANCE = .80
 
+
+def normalize_doi(doi: str | None) -> str:
+    if not doi:
+        return ""
+    return doi.lower().replace("https://doi.org/", "").replace("http://doi.org/", "")
+
+
+def normalize_title(title: str | None) -> str:
+    return re.sub(r"[^a-z0-9]", "", (title or "").lower())
+
+
+def metadata_count(source) -> int:
+    return sum((source.year is not None, bool(source.doi), bool(source.pub_types), bool(source.venue)))
+
+
 def run_curator(source_list: SourceList, topic: str) -> int:
     metadata_store = MetadataStore()
 
     candidates = []
     seen_ids = set()
+    batch_dois = {}
+    batch_titles = {}
+
     for source in source_list.sources:
         chunk_id = hashlib.md5(source.content.encode("utf-8")).hexdigest()
+        doi = normalize_doi(source.doi)
+        title = normalize_title(source.title)
+
         if chunk_id in seen_ids:
             continue
         if metadata_store.url_exists(source.url) or metadata_store.get_chunk_by_id(chunk_id):
             continue
+        if doi and metadata_store.doi_exists(source.doi):
+            continue
+        if title and metadata_store.title_exists(source.title):
+            continue
+
+        existing = batch_dois.get(doi) if doi else None
+        if not existing and title:
+            existing = batch_titles.get(title)
+        if existing:
+            existing_source, existing_chunk_id = existing
+            if metadata_count(source) > metadata_count(existing_source):
+                candidates.remove((existing_source, existing_chunk_id))
+                pair = (source, chunk_id)
+                if doi:
+                    batch_dois[doi] = pair
+                else:
+                    batch_titles[title] = pair
+                candidates.append(pair)
+            continue
+
         seen_ids.add(chunk_id)
-        candidates.append((source, chunk_id))
+        pair = (source, chunk_id)
+        if doi:
+            batch_dois[doi] = pair
+        elif title:
+            batch_titles[title] = pair
+        candidates.append(pair)
 
     if not candidates:
         return 0

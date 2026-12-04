@@ -1,6 +1,7 @@
 import sqlite3
 import datetime
 import json
+import re
 
 
 class MetadataStore:
@@ -264,3 +265,28 @@ class MetadataStore:
                 (score, json.dumps(score_breakdown), chunk_id),
             )
         self.conn.commit()
+
+    def doi_exists(self, doi):
+        if not doi:
+            return False
+        normalized_doi = doi.lower().replace("https://doi.org/", "").replace("http://doi.org/", "")
+        self.cursor.execute('SELECT doi FROM chunks WHERE doi IS NOT NULL')
+        for (stored_doi,) in self.cursor.fetchall():
+            stored_normalized = stored_doi.lower().replace("https://doi.org/", "").replace("http://doi.org/", "")
+            if stored_normalized == normalized_doi:
+                return True
+        return False
+
+    def title_exists(self, title):
+        if not title:
+            return False
+        normalized_title = normalize_title(title)
+        self.cursor.execute('SELECT title FROM chunks WHERE title IS NOT NULL')
+        for (stored_title,) in self.cursor.fetchall():
+            if normalize_title(stored_title) == normalized_title:
+                return True
+        return False
+
+
+def normalize_title(title):
+    return re.sub(r"[^a-z0-9]", "", (title or "").lower())
