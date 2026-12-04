@@ -251,3 +251,11 @@ class MetadataStore:
 
     def rollback_chunk_transaction(self):
         self.conn.rollback()
+
+    def batch_update_scores(self, scores):
+        for chunk_id, (score, score_breakdown) in scores.items():
+            self.cursor.execute(
+                "UPDATE chunks SET credibility_score = ?, score_breakdown = ? WHERE chunk_id = ?",
+                (score, json.dumps(score_breakdown), chunk_id),
+            )
+        self.conn.commit()

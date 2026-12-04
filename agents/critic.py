@@ -125,6 +125,7 @@ def run_critic(topic: str) -> CriticOutput:
         return CriticOutput(evaluations=[])
 
     evaluations = []
+    evaluation_scores = {}
     for chunk in chunks:
         chunk_id, text, url, title, year, venue, doi, citation_count, pub_types, source_type = chunk
         try:
@@ -165,7 +166,9 @@ def run_critic(topic: str) -> CriticOutput:
             "relevance": {"score": round(relevance, 1), "reason": llm_reason},
             "bias": {"score": round(bias, 1), "reason": llm_reason},
         }
-        metadata_store.update_score(chunk_id, final_score, breakdown)
+        evaluation_scores[chunk_id] = (final_score, breakdown)
         evaluations.append(SourceEvaluation(chunk_id=chunk_id, score=final_score, reason=llm_reason or "Independent relevance and bias assessment"))
+
+    metadata_store.batch_update_scores(evaluation_scores)
 
     return CriticOutput(evaluations=evaluations)
