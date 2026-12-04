@@ -10,3 +10,6 @@ run.log
 *.mp4
 pipeline.log
 test_sem.py
+
+*.old
+seed.log
