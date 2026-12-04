@@ -51,8 +51,10 @@ def build_context(chunk) -> str:
     )
 
 
-def study_design_score(pub_types: list[str], text: str) -> tuple[float, str]:
+def study_design_score(pub_types: list[str], title: str, text: str) -> tuple[float, str]:
     evidence = " ".join(pub_types or []).lower()
+    if not evidence:
+        evidence = (title or "").lower()
     if not evidence:
         evidence = text.lower()
 
@@ -146,7 +148,7 @@ def run_critic(topic: str) -> CriticOutput:
         except json.JSONDecodeError:
             pub_types = []
 
-        design, design_reason = study_design_score(pub_types, text)
+        design, design_reason = study_design_score(pub_types, title, text)
         venue_score_value, venue_reason = venue_score(url, venue, source_type)
         recency, recency_reason = recency_score(year)
         verifiability, verifiability_reason = verifiability_score(doi, citation_count)
