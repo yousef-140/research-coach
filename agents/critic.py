@@ -2,6 +2,7 @@ import json
 import logging
 import datetime
 import re
+import time
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -14,6 +15,9 @@ load_dotenv()
 
 MAX_CHUNKS_PER_RUN = 30
 MAX_CHARS_PER_CHUNK = 1200
+CRITIC_CALL_DELAY = 4
+CRITIC_TIMEOUT = 25
+CRITIC_MAX_CONSECUTIVE_FAILURES = 3
 STUDY_DESIGN_MAX = 1.5
 VENUE_TRUST_MAX = 1.0
 RECENCY_MAX = 0.5
@@ -133,7 +137,9 @@ def run_critic(topic: str) -> CriticOutput:
 
     evaluations = []
     evaluation_scores = {}
-    for chunk in chunks:
+    consecutive_failures = 0
+    stopped = False
+    for chunk_index, chunk in enumerate(chunks):
         chunk_id, text, url, title, year, venue, doi, citation_count, pub_types, source_type = chunk
         try:
             pub_types = json.loads(pub_types) if isinstance(pub_types, str) else (pub_types or [])
@@ -151,13 +157,27 @@ def run_critic(topic: str) -> CriticOutput:
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": f"Research topic: {topic}\n\nSource:\n{build_context(chunk)}"},
                 ],
+                retries=1,
+                timeout=CRITIC_TIMEOUT,
                 json_mode=True,
                 temperature=0,
             )
             relevance, bias, llm_reason = parse_llm_evaluation(reply)
+            consecutive_failures = 0
         except Exception as e:
-            logging.error(f"Critic failed for '{topic}', chunks stay unscored for the next run: {type(e).__name__}: {e}")
-            return CriticOutput(evaluations=[])
+            consecutive_failures += 1
+            logging.warning(f"Critic skipped chunk '{chunk_id}' for '{topic}': {type(e).__name__}: {e}")
+            if consecutive_failures >= CRITIC_MAX_CONSECUTIVE_FAILURES:
+                stopped = True
+                left_unscored = len(chunks) - chunk_index
+                logging.warning(
+                    f"Critic stopped after {CRITIC_MAX_CONSECUTIVE_FAILURES} consecutive failures; "
+                    f"{left_unscored} chunk(s) left unscored"
+                )
+            if stopped:
+                break
+            time.sleep(CRITIC_CALL_DELAY)
+            continue
 
         rule_score = design + venue_score_value + recency + verifiability
         final_score = rule_score + relevance + bias
@@ -175,6 +195,8 @@ def run_critic(topic: str) -> CriticOutput:
         }
         evaluation_scores[chunk_id] = (final_score, breakdown)
         evaluations.append(SourceEvaluation(chunk_id=chunk_id, score=final_score, reason=llm_reason or "Independent relevance and bias assessment"))
+        if chunk_index + 1 < len(chunks):
+            time.sleep(CRITIC_CALL_DELAY)
 
     metadata_store.batch_update_scores(evaluation_scores)
 
