@@ -134,7 +134,11 @@ class MetadataStore:
         self.cursor.execute("SELECT topic, frequency, last_run FROM subscriptions")
         all_subs = self.cursor.fetchall()
 
-        frequency_days = {"daily": 1, "weekly": 7, "monthly": 30}
+        frequency_days = {
+            "daily": 1,
+            "weekly": 7,
+            "monthly": 30
+        }
         now = datetime.datetime.now()
         due = []
 
@@ -242,6 +246,7 @@ class MetadataStore:
             (topic,)
         )
         self.conn.commit()
+        return self.cursor.rowcount
 
     def begin_chunk_transaction(self):
         self.conn.execute("BEGIN")

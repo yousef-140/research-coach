@@ -1,6 +1,8 @@
 import json
 import logging
 import datetime
+import re
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -46,26 +48,31 @@ def build_context(chunk) -> str:
 
 
 def study_design_score(pub_types: list[str], text: str) -> tuple[float, str]:
-    types = " ".join(pub_types or []).lower() + " " + text.lower()
-    if any(value in types for value in ("meta-analysis", "systematic review", "systematic-review")):
+    evidence = " ".join(pub_types or []).lower()
+    if not evidence:
+        evidence = text.lower()
+
+    if re.search(r"\b(meta-analysis|systematic review|systematic-review)\b", evidence):
         return 1.5, "Meta-analysis or systematic review"
-    if any(value in types for value in ("randomized controlled", "randomised controlled", "rct")):
+    if re.search(r"\b(randomized controlled trial|randomised controlled trial|rct)\b", evidence):
         return 1.3, "Randomized controlled trial"
-    if any(value in types for value in ("cohort", "observational", "case-control", "cross-sectional")):
+    if re.search(r"\b(cohort|observational|case-control|cross-sectional)\b", evidence):
         return 0.9, "Cohort or observational study"
-    if "narrative review" in types or "review" in types:
+    if re.search(r"\b(narrative review|review)\b", evidence):
         return 0.6, "Review article"
-    if any(value in types for value in ("news", "blog", "promotional", "advertorial")):
+    if re.search(r"\b(news|blog|promotional|advertorial)\b", evidence):
         return 0.2, "News, blog, or promotional content"
     return 0.4, "No strong study design specified"
 
 
 def venue_score(url: str, venue: str | None, source_type: str | None) -> tuple[float, str]:
-    lower_url = (url or "").lower()
+    host = (urlparse(url or "").hostname or "").lower()
     lower_venue = (venue or "").lower()
-    if source_type == "academic" or ".edu" in lower_url or ".gov" in lower_url:
+    if source_type == "academic":
         return 1.0, "Academic or government source"
-    if any(domain in lower_url for domain in ("nih.gov", "ncbi.nlm.nih.gov", "pmc", "semanticscholar.org", "pubmed")):
+    if host == "edu" or host.endswith(".edu") or host == "gov" or host.endswith(".gov"):
+        return 1.0, "Academic or government source"
+    if host == "semanticscholar.org" or host.endswith(".semanticscholar.org"):
         return 1.0, "Academic or government source"
     if lower_venue:
         return 0.7, "Named academic or professional venue"
