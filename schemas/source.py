@@ -13,6 +13,12 @@ class Source(BaseModel):
     url: str
     content: str
     source_type: SourceType
+    year: int | None = None
+    venue: str | None = None
+    doi: str | None = None
+    citation_count: int | None = None
+    pub_types: list[str] = []
+
 
 class SourceList(BaseModel):
     sources: list[Source]
@@ -26,6 +32,7 @@ class SourceEvaluation(BaseModel):
 
 class CriticOutput(BaseModel):
     evaluations: list[SourceEvaluation]
+
 
 class Subscription(BaseModel):
     topic: str

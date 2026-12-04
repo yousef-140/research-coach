@@ -1,5 +1,6 @@
 import sqlite3
 import datetime
+import json
 
 
 class MetadataStore:
@@ -19,6 +20,7 @@ class MetadataStore:
             faiss_position INTEGER DEFAULT NULL
         )
     ''')
+        self._ensure_chunk_columns()
         self.cursor.execute('''
         CREATE TABLE IF NOT EXISTS subscriptions (
             topic TEXT PRIMARY KEY,
@@ -46,13 +48,38 @@ class MetadataStore:
             finished_at TEXT DEFAULT NULL)''')
         self.conn.commit()
 
-    def insert_chunk(self, chunk_id, text, url, title, topic, faiss_position):
+    def _ensure_chunk_columns(self):
+        columns = {
+            row[1]: row[1]
+            for row in self.cursor.execute("PRAGMA table_info(chunks)").fetchall()
+        }
+        migrations = {
+            "year": "INTEGER",
+            "venue": "TEXT",
+            "doi": "TEXT",
+            "citation_count": "INTEGER",
+            "pub_types": "TEXT",
+            "source_type": "TEXT",
+            "score_breakdown": "TEXT",
+        }
+        for name, column_type in migrations.items():
+            if name not in columns:
+                self.cursor.execute(f"ALTER TABLE chunks ADD COLUMN {name} {column_type}")
+        self.conn.commit()
+
+    def insert_chunk(self, chunk_id, text, url, title, topic, faiss_position,
+                     year=None, venue=None, doi=None, citation_count=None,
+                     pub_types=None, source_type=None):
         self.cursor.execute(
             '''
-            INSERT INTO chunks (chunk_id, text, url, title, topic, faiss_position)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO chunks (
+                chunk_id, text, url, title, topic, faiss_position,
+                year, venue, doi, citation_count, pub_types, source_type
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''',
-            (chunk_id, text, url, title, topic, faiss_position)
+            (chunk_id, text, url, title, topic, faiss_position, year, venue, doi,
+             citation_count, json.dumps(pub_types or []), source_type)
         )
         self.conn.commit()
 
@@ -64,26 +91,31 @@ class MetadataStore:
         row = self.cursor.fetchone()
         return row is not None
 
-    def update_score(self, chunk_id: str, score: float):
+    def update_score(self, chunk_id: str, score: float, score_breakdown=None):
         self.cursor.execute(
-            "UPDATE chunks SET credibility_score = ? WHERE chunk_id = ?",
-            (score, chunk_id)
+            "UPDATE chunks SET credibility_score = ?, score_breakdown = ? WHERE chunk_id = ?",
+            (score, json.dumps(score_breakdown) if score_breakdown is not None else None, chunk_id)
         )
         self.conn.commit()
 
     def get_unscored_chunks(self, topic: str):
         self.cursor.execute(
-            "SELECT chunk_id, text, url, title FROM chunks WHERE topic = ? AND credibility_score IS NULL",
+            """SELECT chunk_id, text, url, title, year, venue, doi,
+                      citation_count, pub_types, source_type
+               FROM chunks WHERE topic = ? AND credibility_score IS NULL""",
             (topic,)
         )
         return self.cursor.fetchall()
 
     def get_chunk_by_position(self, faiss_position):
         self.cursor.execute(
-            'SELECT chunk_id, text, url, title, credibility_score FROM chunks WHERE faiss_position = ?',
+            '''SELECT chunk_id, text, url, title, credibility_score,
+                      year, venue, doi, citation_count, pub_types,
+                      source_type, score_breakdown
+               FROM chunks WHERE faiss_position = ?''',
             (faiss_position,)
         )
-        return self.cursor.fetchone()
+        return self.fetchone()
 
     def add_subscription(self, topic, frequency):
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -101,11 +133,7 @@ class MetadataStore:
         self.cursor.execute("SELECT topic, frequency, last_run FROM subscriptions")
         all_subs = self.cursor.fetchall()
 
-        frequency_days = {
-            "daily": 1,
-            "weekly": 7,
-            "monthly": 30
-        }
+        frequency_days = {"daily": 1, "weekly": 7, "monthly": 30}
         now = datetime.datetime.now()
         due = []
 
@@ -127,10 +155,30 @@ class MetadataStore:
 
     def get_chunk_by_id(self, chunk_id):
         self.cursor.execute(
-            "SELECT chunk_id, text, url, title, credibility_score FROM chunks WHERE chunk_id = ?",
+            '''SELECT chunk_id, text, url, title, credibility_score,
+                      year, venue, doi, citation_count, pub_types,
+                      source_type, score_breakdown
+               FROM chunks WHERE chunk_id = ?''',
             (chunk_id,)
         )
-        return self.cursor.fetchone()
+        return self.fetchone()
+
+    def fetchone(self):
+        row = self.cursor.fetchone()
+        if not row:
+            return None
+        values = list(row)
+        if len(values) >= 12 and values[11]:
+            try:
+                values[11] = json.loads(values[11])
+            except (json.JSONDecodeError, TypeError):
+                values[11] = None
+        if len(values) >= 10 and values[9]:
+            try:
+                values[9] = json.loads(values[9])
+            except (json.JSONDecodeError, TypeError):
+                values[9] = []
+        return tuple(values)
 
     def save_digest(self, topic, content):
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -146,7 +194,6 @@ class MetadataStore:
             (topic,)
         )
         return self.cursor.fetchone()
-
 
     def create_job(self, job_id, topic):
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -194,4 +241,3 @@ class MetadataStore:
             (topic,)
         )
         self.conn.commit()
-        return self.cursor.rowcount

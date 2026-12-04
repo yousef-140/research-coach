@@ -6,6 +6,7 @@ import litellm
 from dotenv import load_dotenv
 
 load_dotenv()
+litellm.drop_params = True
 DEFAULT_MODELS = (
     "gemini/gemini-3.5-flash,"
     "gemini/gemini-3.8-flash,"
@@ -30,12 +31,15 @@ def call_llm(
     timeout: int = LLM_TIMEOUT,
     json_mode: bool = False,
     max_tokens: int | None = None,
+    temperature: float | None = None,
 ) -> str:
     kwargs = {"timeout": timeout}
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
     if max_tokens:
         kwargs["max_tokens"] = max_tokens
+    if temperature is not None:
+        kwargs["temperature"] = temperature
 
     last_error = None
     for model in FALLBACK_MODELS:
