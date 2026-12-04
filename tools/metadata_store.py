@@ -69,7 +69,7 @@ class MetadataStore:
 
     def insert_chunk(self, chunk_id, text, url, title, topic, faiss_position,
                      year=None, venue=None, doi=None, citation_count=None,
-                     pub_types=None, source_type=None):
+                     pub_types=None, source_type=None, commit=True):
         self.cursor.execute(
             '''
             INSERT INTO chunks (
@@ -81,7 +81,8 @@ class MetadataStore:
             (chunk_id, text, url, title, topic, faiss_position, year, venue, doi,
              citation_count, json.dumps(pub_types or []), source_type)
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
 
     def url_exists(self, url):
         self.cursor.execute(
@@ -241,3 +242,12 @@ class MetadataStore:
             (topic,)
         )
         self.conn.commit()
+
+    def begin_chunk_transaction(self):
+        self.conn.execute("BEGIN")
+
+    def commit_chunk_transaction(self):
+        self.conn.commit()
+
+    def rollback_chunk_transaction(self):
+        self.conn.rollback()

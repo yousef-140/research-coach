@@ -18,6 +18,13 @@ class FaissIndex:
 
     def save(self):
         faiss.write_index(self.index ,self.path)
+
+    def remove_positions(self, positions):
+        if not positions:
+            return
+        ids = np.asarray(positions, dtype=np.int64)
+        self.index.remove_ids(ids)
+        self.save()
         
 
     def search(self , query_vector:np.ndarray, top_k:int):

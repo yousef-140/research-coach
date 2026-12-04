@@ -4,7 +4,7 @@ import logging
 import numpy as np
 
 from schemas.source import SourceList
-from tools.embedder import Embedder
+from tools.embedder import get_embedder
 from tools.faiss_index import FaissIndex
 from tools.metadata_store import MetadataStore
 
@@ -27,7 +27,7 @@ def run_curator(source_list: SourceList, topic: str) -> int:
     if not candidates:
         return 0
 
-    embedder = Embedder()
+    embedder = get_embedder()
     topic_vector = embedder.encode([topic], is_query=True)[0]
     chunk_vectors = embedder.encode([source.content for source, _ in candidates])
 
@@ -49,16 +49,30 @@ def run_curator(source_list: SourceList, topic: str) -> int:
 
     faiss_index = FaissIndex(dimension=chunk_vectors.shape[1])
     starting_position = faiss_index.index.ntotal
-    faiss_index.add(np.array([vector for _, _, vector in kept], dtype=np.float32))
+    vectors = np.array([vector for _, _, vector in kept], dtype=np.float32)
 
-    for offset, (source, chunk_id, _) in enumerate(kept):
-        metadata_store.insert_chunk(
-            chunk_id=chunk_id,
-            text=source.content,
-            url=source.url,
-            title=source.title,
-            topic=topic,
-            faiss_position=starting_position + offset,
-        )
+    try:
+        metadata_store.begin_chunk_transaction()
+        for offset, (source, chunk_id, _) in enumerate(kept):
+            metadata_store.insert_chunk(
+                chunk_id=chunk_id,
+                text=source.content,
+                url=source.url,
+                title=source.title,
+                topic=topic,
+                faiss_position=starting_position + offset,
+                year=source.year,
+                venue=source.venue,
+                doi=source.doi,
+                citation_count=source.citation_count,
+                pub_types=source.pub_types,
+                source_type=source.source_type.value,
+                commit=False,
+            )
+        faiss_index.add(vectors)
+        metadata_store.commit_chunk_transaction()
+    except Exception:
+        metadata_store.rollback_chunk_transaction()
+        raise
 
     return len(kept)

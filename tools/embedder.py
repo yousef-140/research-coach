@@ -1,4 +1,5 @@
 import os
+from functools import lru_cache
 from sentence_transformers import SentenceTransformer
 
 MODEL_NAME = os.getenv("EMBEDDER_MODEL", "intfloat/multilingual-e5-small")
@@ -14,3 +15,8 @@ class Embedder:
             prefix = "query: " if is_query else "passage: "
             texts = [prefix + t for t in texts]
         return self.model.encode(texts, normalize_embeddings=True)
+
+
+@lru_cache(maxsize=1)
+def get_embedder() -> Embedder:
+    return Embedder()

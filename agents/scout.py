@@ -2,6 +2,7 @@ import os
 import time
 import logging
 import unicodedata
+from urllib.parse import urlparse
 import requests
 from dotenv import load_dotenv
 from schemas.source import Source, SourceList, SourceType
@@ -10,14 +11,19 @@ from tools.llm import call_llm
 load_dotenv()
 
 MAX_SOURCES_PER_QUERY = 3
-MAX_CHARS_PER_SOURCE = 400
+MAX_CHARS_PER_SOURCE = 1200
 REQUEST_TIMEOUT = 20
+STRICT_ACADEMIC = os.getenv("STRICT_ACADEMIC", "1") not in ("0", "false", "no")
 
 ACADEMIC_DOMAINS = [
     "pmc.ncbi.nlm.nih.gov", "semanticscholar.org", "frontiersin.org",
-    "springer.com", "nih.gov", ".edu", "sciencedirect.com", "pubmed"
+    "springer.com", "nih.gov", "edu", "sciencedirect.com", "pubmed.ncbi.nlm.nih.gov",
 ]
-NEWS_DOMAINS = ["bbc.", "cnn.", "nytimes.", "reuters.", "forbes."]
+NEWS_DOMAINS = ["bbc.com", "cnn.com", "nytimes.com", "reuters.com", "forbes.com"]
+TAVILY_ACADEMIC_DOMAINS = [
+    "pubmed.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov", "ncbi.nlm.nih.gov",
+    "semanticscholar.org", "frontiersin.org", "springer.com", "sciencedirect.com",
+]
 
 
 def clean_text(text: str) -> str:
@@ -26,9 +32,12 @@ def clean_text(text: str) -> str:
 
 
 def classify_source_type(url: str) -> SourceType:
-    if any(domain in url for domain in ACADEMIC_DOMAINS):
+    host = (urlparse(url).hostname or "").lower()
+    if host == "edu" or host.endswith(".edu"):
         return SourceType.ACADEMIC
-    if any(domain in url for domain in NEWS_DOMAINS):
+    if any(host == domain or host.endswith("." + domain) for domain in ACADEMIC_DOMAINS if domain != "edu"):
+        return SourceType.ACADEMIC
+    if any(host == domain or host.endswith("." + domain) for domain in NEWS_DOMAINS):
         return SourceType.NEWS
     return SourceType.BLOG
 
@@ -40,7 +49,11 @@ def fetch_semantic_scholar(query: str) -> list[Source]:
         headers["x-api-key"] = api_key
     response = requests.get(
         "https://api.semanticscholar.org/graph/v1/paper/search",
-        params={"query": query, "limit": MAX_SOURCES_PER_QUERY, "fields": "title,url,abstract"},
+        params={
+            "query": query,
+            "limit": MAX_SOURCES_PER_QUERY,
+            "fields": "title,url,abstract,year,venue,citationCount,publicationTypes,externalIds",
+        },
         headers=headers,
         timeout=REQUEST_TIMEOUT,
     )
@@ -52,23 +65,32 @@ def fetch_semantic_scholar(query: str) -> list[Source]:
         abstract = paper.get("abstract")
         if not (title and url and abstract):
             continue
+        external_ids = paper.get("externalIds") or {}
         sources.append(Source(
             title=clean_text(title),
             url=url,
             content=clean_text(abstract)[:MAX_CHARS_PER_SOURCE],
             source_type=SourceType.ACADEMIC,
+            year=paper.get("year"),
+            venue=paper.get("venue"),
+            doi=external_ids.get("DOI"),
+            citation_count=paper.get("citationCount"),
+            pub_types=paper.get("publicationTypes") or [],
         ))
     return sources
 
 
 def fetch_tavily(query: str) -> list[Source]:
+    payload = {
+        "query": query,
+        "max_results": MAX_SOURCES_PER_QUERY,
+        "api_key": os.getenv("TAVILY_API_KEY"),
+    }
+    if STRICT_ACADEMIC:
+        payload["include_domains"] = TAVILY_ACADEMIC_DOMAINS
     response = requests.post(
         "https://api.tavily.com/search",
-        json={
-            "query": query,
-            "max_results": MAX_SOURCES_PER_QUERY,
-            "api_key": os.getenv("TAVILY_API_KEY"),
-        },
+        json=payload,
         timeout=REQUEST_TIMEOUT,
     )
     response.raise_for_status()
@@ -86,6 +108,59 @@ def fetch_tavily(query: str) -> list[Source]:
             source_type=classify_source_type(url),
         ))
     return sources
+
+
+def fetch_pubmed(query: str) -> list[Source]:
+    params = {"db": "pubmed", "term": query, "retmax": MAX_SOURCES_PER_QUERY, "retmode": "json"}
+    api_key = os.getenv("NCBI_API_KEY")
+    if api_key:
+        params["api_key"] = api_key
+    search = requests.get(
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+        params=params,
+        timeout=REQUEST_TIMEOUT,
+    )
+    search.raise_for_status()
+    if not api_key:
+        time.sleep(0.34)
+    ids = search.json().get("esearchresult", {}).get("idlist", [])
+    if not ids:
+        return []
+    fetch_params = {"db": "pubmed", "id": ",".join(ids), "retmode": "xml"}
+    if api_key:
+        fetch_params["api_key"] = api_key
+    response = requests.get(
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+        params=fetch_params,
+        timeout=REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(response.text)
+    sources = []
+    for article in root.findall(".//PubmedArticle"):
+        pmid = article.findtext(".//PMID")
+        title = article.findtext(".//ArticleTitle")
+        abstract_parts = article.findall(".//AbstractText")
+        abstract = clean_text(" ".join(part.text or "" for part in abstract_parts))
+        year_text = article.findtext(".//PubDate/Year")
+        journal = article.findtext(".//Journal/Title")
+        doi = article.findtext(".//ArticleId[@IdType='doi']")
+        pub_types = [node.text or "" for node in article.findall(".//PublicationType")]
+        if not (pmid and title and abstract):
+            continue
+        sources.append(Source(
+            title=clean_text(title),
+            url=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+            content=abstract[:MAX_CHARS_PER_SOURCE],
+            source_type=SourceType.ACADEMIC,
+            year=int(year_text) if year_text and year_text.isdigit() else None,
+            venue=journal,
+            doi=doi,
+            pub_types=pub_types,
+        ))
+    return sources[:MAX_SOURCES_PER_QUERY]
 
 
 def generate_queries(topic: str) -> list[str]:
@@ -120,7 +195,7 @@ def run_scout(topic: str) -> SourceList:
     failures = 0
 
     for query in queries:
-        for fetch in (fetch_semantic_scholar, fetch_tavily):
+        for fetch in (fetch_semantic_scholar, fetch_pubmed, fetch_tavily):
             attempts += 1
             try:
                 found = fetch(query)
