@@ -51,6 +51,7 @@ def run_curator(source_list: SourceList, topic: str) -> int:
     starting_position = faiss_index.index.ntotal
     vectors = np.array([vector for _, _, vector in kept], dtype=np.float32)
 
+    faiss_added = False
     try:
         metadata_store.begin_chunk_transaction()
         for offset, (source, chunk_id, _) in enumerate(kept):
@@ -70,9 +71,12 @@ def run_curator(source_list: SourceList, topic: str) -> int:
                 commit=False,
             )
         faiss_index.add(vectors)
+        faiss_added = True
         metadata_store.commit_chunk_transaction()
     except Exception:
         metadata_store.rollback_chunk_transaction()
+        if faiss_added:
+            faiss_index.remove_positions(list(range(starting_position, starting_position + len(vectors))))
         raise
 
     return len(kept)
