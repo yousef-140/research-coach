@@ -169,6 +169,10 @@ def health():
 
 @app.post("/login")
 def login(body: LoginRequest, request: Request, response: Response):
+    now = time.time()
+    expired = [token for token, (_, expires) in _sessions.items() if expires < now]
+    for token in expired:
+        _sessions.pop(token, None)
     hit((client_ip(request), "login"), LOGIN_ATTEMPTS_PER_MIN)
     matched = next(
         (c for c in INVITE_CODES if hmac.compare_digest(body.code.encode(), c.encode())),
@@ -233,6 +237,7 @@ def get_job(job_id: str):
 
 @app.post("/ask", dependencies=[Depends(rate_limit("ask"))])
 def ask(request: AskRequest):
+    logging.info("ask: %s", request.query)
     try:
         return coach.answer_question(request.query, request.auto_research, request.topic)
     except Exception as e:
@@ -270,12 +275,3 @@ def get_digest(topic: str):
         raise HTTPException(status_code=404, detail="No digest found for this topic yet")
     content, created_at = digest
     return {"topic": topic, "digest": content, "created_at": created_at}
-
-@app.post('/ask', dependencies=[Depends(rate_limit("ask"))])
-def ask(request: AskRequest):
-    logging.info("ask: %s", request.query)
-    try:
-        return coach.answer_question(request.query, request.auto_research, request.topic)
-    except Exception as e:
-        logging.error(f"/ask failed: {type(e).__name__}: {e}")
-        raise HTTPException(status_code=503, detail="The answer service is temporarily unavailable. Please try again.")

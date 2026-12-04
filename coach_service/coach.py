@@ -1,12 +1,11 @@
 import logging
-from functools import lru_cache
 import numpy as np
 
 from dotenv import load_dotenv
 
 from tools.llm import call_llm
 from tools.metadata_store import MetadataStore
-from tools.embedder import Embedder
+from tools.embedder import get_embedder
 from tools.faiss_index import FaissIndex
 
 load_dotenv()
@@ -15,7 +14,10 @@ EMBEDDING_DIMENSION = 384
 TOP_K = 5
 MIN_SIMILARITY = 0.80
 MIN_GOOD_RESULTS = 2
-MAX_CONTEXT_CHARS_PER_SOURCE = 400
+MIN_CREDIBILITY = 2.0
+SIMILARITY_WEIGHT = 0.7
+CREDIBILITY_WEIGHT = 0.3
+MAX_CONTEXT_CHARS_PER_SOURCE = 1200
 TOPIC_MIN_WORDS = 2
 TOPIC_MAX_WORDS = 8
 TOPIC_ATTEMPTS = 2
@@ -49,8 +51,9 @@ ANSWER_SYSTEM_PROMPT = (
     "If the sources answer only part of the question, answer that part and add one "
     "sentence saying what is missing. "
     "Never add facts that are not in the sources. "
-    "For health or medical topics, add one short sentence recommending a "
-    "professional for individual decisions."
+    "When sources disagree on a number or conclusion, state the disagreement explicitly. "
+    "Never combine statistics from different studies or populations in one sentence. "
+    "Copy numbers exactly as written in the source and cite each number. "
 )
 
 TOPIC_SYSTEM_PROMPT = (
@@ -67,11 +70,6 @@ TOPIC_SYSTEM_PROMPT = (
     "'give me some advices to be a master in making relationships' -> "
     "'interpersonal relationship building skills'."
 )
-
-
-@lru_cache(maxsize=1)
-def get_embedder() -> Embedder:
-    return Embedder()
 
 
 def is_valid_topic(topic: str) -> bool:
@@ -120,18 +118,31 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
         chunk_data = metadata_store.get_chunk_by_position(position)
         if not chunk_data:
             continue
-        chunk_id, text, url, title, credibility_score = chunk_data
+        chunk_id, text, url, title, credibility_score, year, venue, doi, citation_count, pub_types, source_type, score_breakdown = chunk_data
         chunk_vector = faiss_index.index.reconstruct(position)
+        similarity = cosine(question_vector, chunk_vector)
+        if credibility_score is not None and credibility_score < MIN_CREDIBILITY:
+            continue
+        neutral_score = 2.5 if credibility_score is None else credibility_score
+        combined_score = SIMILARITY_WEIGHT * similarity + CREDIBILITY_WEIGHT * (neutral_score / 5)
         results.append({
             "chunk_id": chunk_id,
             "text": text,
             "url": url,
             "title": title,
             "credibility_score": credibility_score,
-            "similarity": round(cosine(question_vector, chunk_vector), 3),
+            "year": year,
+            "venue": venue,
+            "doi": doi,
+            "citation_count": citation_count,
+            "pub_types": pub_types,
+            "source_type": source_type,
+            "score_breakdown": score_breakdown,
+            "similarity": round(similarity, 3),
+            "combined_score": round(combined_score, 3),
         })
 
-    results.sort(key=lambda r: r["similarity"], reverse=True)
+    results.sort(key=lambda r: r["combined_score"], reverse=True)
     return results[:top_k]
 
 
@@ -157,8 +168,13 @@ def build_answer(query: str, results: list) -> str:
     for number, r in enumerate(results, start=1):
         score = r["credibility_score"]
         credibility = f"{score}/5" if score is not None else "not scored yet"
+        year = r.get("year")
+        study_type = ", ".join(r.get("pub_types") or []) if r.get("pub_types") else (r.get("source_type") or "unknown type")
+        year_label = str(year) if year else "year unknown"
         blocks.append(
             f"[{number}] {r['title']} ({r['url']})\n"
+            f"Year: {year_label}\n"
+            f"Study type: {study_type}\n"
             f"Credibility: {credibility}\n"
             f"Content: {r['text'][:MAX_CONTEXT_CHARS_PER_SOURCE]}"
         )

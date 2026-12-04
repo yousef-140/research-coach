@@ -53,7 +53,7 @@ h2{font-size:1.15rem;margin:30px 0 12px}
 .ring::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--surface)}
 .ring b{position:relative;font-family:"Readex Pro",sans-serif;font-size:.85rem}
 .src h3{margin:0;font-size:1rem;font-weight:500}
-.src small{color:var(--muted)}
+.breakdown{margin-top:6px;color:var(--muted)}.breakdown summary{cursor:pointer}.breakdown div{margin:4px 0}
 .topic{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin-bottom:10px}
 .topic .t{font-weight:500}
 .topic small{color:var(--muted);display:block}
@@ -115,7 +115,7 @@ h2{font-size:1.15rem;margin:30px 0 12px}
 <script>
 const API_BASE = "";            // same origin that FastAPI serves the page from
 const API_KEY = "";             // leave empty: the backend adds the key (never put it in the browser)
-const SUGGEST = ["How do I build healthy relationships?","What improves sleep quality?","Does intermittent fasting really work?","How does exercise affect memory?"];
+const SUGGEST = ["Does creatine improve strength in trained athletes?","What is the interference effect in concurrent training?","How much protein is needed for muscle growth?"];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SCORE_MAX = 5;
@@ -232,7 +232,9 @@ function render(query, d){
     const v = normScore(s), pct = Math.round(v/SCORE_MAX*100);
     return `<a class="src" id="s${i+1}" href="${esc(s.url||"#")}" target="_blank" rel="noopener noreferrer">
       <div class="ring" style="--v:${pct};--c:${ringColor(pct)}" title="Credibility score"><b>${v.toFixed(1)}</b></div>
-      <div><h3 dir="auto">${i+1}. ${esc(s.title||s.url||"Source")}</h3><small>Credibility ${v.toFixed(1)} of ${SCORE_MAX}</small></div></a>`}).join("")}</div>`:""}`;
+      <div><h3 dir="auto">${i+1}. ${esc(s.title||s.url||"Source")}</h3><small>Credibility ${v.toFixed(1)} of ${SCORE_MAX}</small>
+      ${s.score_breakdown ? `<details class="breakdown"><summary>Score breakdown</summary>${Object.entries(s.score_breakdown).map(([name,item])=>`<div><b>${esc(name.replaceAll("_"," "))}: ${Number(item.score).toFixed(1)}</b><br><small>${esc(item.reason||"")}</small></div>`).join("")}</details>` : ""}
+      </div></a>`}).join("")}</div>`:""}`;
   const f = $("#fol"); if(f) f.onclick = ()=>follow($("#ftopic").value.trim());
 }
 

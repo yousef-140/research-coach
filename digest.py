@@ -23,7 +23,7 @@ def generate_digest(results, metadata_store):
     for evaluation in top_evaluations:
         chunk = metadata_store.get_chunk_by_id(evaluation.chunk_id)
         if chunk:
-            _, _, url, title, _ = chunk
+            _, _, url, title, *_ = chunk
         else:
             title, url = "Unknown source", ""
         lines.append(f"- {title} ({url}) | {evaluation.score}/5 | {evaluation.reason}")
