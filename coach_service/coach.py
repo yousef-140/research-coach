@@ -195,11 +195,11 @@ def is_no_answer(answer: str) -> bool:
     return len(text) <= NO_ANSWER_MAX_CHARS and any(p in lowered for p in NO_ANSWER_PHRASES)
 
 
-def attempt_research(query: str, topic: str = None):
+def attempt_research(query: str, topic: str = None, extracted_topic: str = None):
     client_topic = (topic or "").strip()[:CLIENT_TOPIC_MAX_CHARS]
     if client_topic and not is_valid_topic(client_topic):
         client_topic = ""
-    used_topic = client_topic or extract_topic(query)
+    used_topic = client_topic or extracted_topic or extract_topic(query)
 
     if not used_topic:
         notice = (
@@ -216,14 +216,18 @@ def attempt_research(query: str, topic: str = None):
 
 
 def answer_question(query: str, auto_research: bool = True, topic: str = None) -> dict:
-    results = keep_relevant(retrieve([query]))
-    used_topic = None
+    is_non_ascii = not query.isascii()
+    extracted_topic = extract_topic(query) if is_non_ascii else None
+    retrieval_queries = [query, extracted_topic] if extracted_topic else [query]
+    results = keep_relevant(retrieve(retrieval_queries))
+    used_topic = extracted_topic
+
     status = "not_needed"
     notice = None
     searched = False
 
     if len(results) < MIN_GOOD_RESULTS and auto_research:
-        used_topic, status, notice, ok = attempt_research(query, topic)
+        used_topic, status, notice, ok = attempt_research(query, topic, extracted_topic)
         searched = True
         if ok:
             results = keep_relevant(retrieve([query, used_topic]))
@@ -233,7 +237,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
     if answer is not None and is_no_answer(answer):
         answer = None
         if auto_research and not searched:
-            used_topic, status, notice, ok = attempt_research(query, topic)
+            used_topic, status, notice, ok = attempt_research(query, topic, extracted_topic)
             searched = True
             if ok:
                 results = keep_relevant(retrieve([query, used_topic]))
