@@ -108,7 +108,6 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
 
     metadata_store = MetadataStore()
     vectors = get_embedder().encode(queries, is_query=True)
-    question_vector = vectors[0]
     distances, indices = faiss_index.search(vectors, top_k=top_k)
 
     positions = {int(p) for row in indices for p in row if int(p) != -1}
@@ -120,7 +119,7 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
             continue
         chunk_id, text, url, title, credibility_score, year, venue, doi, citation_count, pub_types, source_type, score_breakdown = chunk_data
         chunk_vector = faiss_index.index.reconstruct(position)
-        similarity = cosine(question_vector, chunk_vector)
+        similarity = max(cosine(query_vector, chunk_vector) for query_vector in vectors)
         if credibility_score is not None and credibility_score < MIN_CREDIBILITY:
             continue
         neutral_score = 2.5 if credibility_score is None else credibility_score
