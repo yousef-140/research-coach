@@ -12,7 +12,7 @@ def run_pipeline(topic: str):
 
     with INGEST_LOCK:  
         chunks_stored = run_curator(source_list, topic)
-        critic_result = run_critic(topic)
+    critic_result = run_critic(topic)
 
     return {
         "topic": topic,
