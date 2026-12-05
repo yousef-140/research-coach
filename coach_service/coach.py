@@ -1,5 +1,6 @@
 import logging
 import numpy as np
+import re
 
 from dotenv import load_dotenv
 
@@ -260,11 +261,24 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
 
     return {
         "answer": answer,
-        "sources": results,
+        "sources": cited_sources(answer, results),
         "topic": used_topic,
         "research_status": status,
         "notice": notice,
     }
+
+
+def cited_sources(answer: str, results: list) -> list:
+    cited_numbers = {int(number) for number in re.findall(r"\[(\d+)\]", answer or "")}
+    if not cited_numbers:
+        return results
+    filtered = []
+    for number, source in enumerate(results, start=1):
+        if number in cited_numbers:
+            source = dict(source)
+            source["number"] = number
+            filtered.append(source)
+    return filtered
 
 
 if __name__ == "__main__":
