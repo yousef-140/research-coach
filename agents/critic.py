@@ -52,22 +52,39 @@ def build_context(chunk) -> str:
 
 
 def study_design_score(pub_types: list[str], title: str, text: str) -> tuple[float, str]:
-    evidence = " ".join(pub_types or []).lower()
-    if not evidence:
-        evidence = (title or "").lower()
-    if not evidence:
-        evidence = text.lower()
+    pub_text = " ".join(pub_types or []).lower()
 
-    if re.search(r"\b(meta-analysis|systematic review|systematic-review)\b", evidence):
+    if re.search(r"\b(?:meta-analysis|systematic reviews?|systematic[- ]reviews?)\b", pub_text):
         return 1.5, "Meta-analysis or systematic review"
-    if re.search(r"\b(randomized controlled trial|randomised controlled trial|rct)\b", evidence):
+    if re.search(r"\b(?:randomized controlled trial|randomised controlled trial|rct)\b", pub_text):
         return 1.3, "Randomized controlled trial"
-    if re.search(r"\b(cohort|observational|case-control|cross-sectional)\b", evidence):
+    if re.search(r"\b(?:cohort|observational|case-control|cross-sectional)\b", pub_text):
         return 0.9, "Cohort or observational study"
-    if re.search(r"\b(narrative review|review)\b", evidence):
+    if re.search(r"\b(?:narrative review|review)\b", pub_text):
         return 0.6, "Review article"
-    if re.search(r"\b(news|blog|promotional|advertorial)\b", evidence):
+    if re.search(r"\b(?:news|blog|promotional|advertorial)\b", pub_text):
         return 0.2, "News, blog, or promotional content"
+
+    title_text = (title or "").lower()
+    if re.search(r"\b(?:meta-analysis|systematic reviews?|systematic[- ]reviews?)\b", title_text):
+        return 1.5, "Meta-analysis or systematic review"
+    if re.search(r"\b(?:randomized controlled trial|randomised controlled trial|rct)\b", title_text):
+        return 1.3, "Randomized controlled trial"
+    if re.search(r"\b(?:cohort|observational|case-control|cross-sectional)\b", title_text):
+        return 0.9, "Cohort or observational study"
+    if re.search(r"\b(?:narrative review|review)\b", title_text):
+        return 0.6, "Review article"
+    if re.search(r"\b(?:news|blog|promotional|advertorial)\b", title_text):
+        return 0.2, "News, blog, or promotional content"
+
+    abstract = (text or "").lower()
+    abstract_patterns = (
+        r"\bthis\s+(?:is\s+)?(?:a\s+)?(?:systematic review|meta-analysis)\b",
+        r"\bwe\s+(?:conducted|performed)\s+(?:a\s+)?(?:systematic review|meta-analysis)\b",
+    )
+    if any(re.search(pattern, abstract) for pattern in abstract_patterns):
+        return 1.5, "Meta-analysis or systematic review"
+
     return 0.4, "No strong study design specified"
 
 
@@ -203,3 +220,9 @@ def run_critic(topic: str) -> CriticOutput:
     metadata_store.batch_update_scores(evaluation_scores)
 
     return CriticOutput(evaluations=evaluations)
+
+# Quick assert cases
+assert study_design_score(["Randomized Controlled Trial"], "Meta-analysis elsewhere", "") == (1.3, "Randomized controlled trial")
+assert study_design_score([], "Narrative review of protein distribution", "This article discusses meta-analysis results.") == (0.6, "Review article")
+assert study_design_score([], "Protein Distribution and Muscle Protein Synthesis", "This narrative review discusses meta-analysis. We examined protein distribution.") == (0.4, "No strong study design specified")
+assert study_design_score([], "Treatment Outcomes", "We conducted a systematic review of randomized trials.") == (1.5, "Meta-analysis or systematic review")
