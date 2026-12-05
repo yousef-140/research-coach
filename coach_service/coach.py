@@ -55,6 +55,14 @@ ANSWER_SYSTEM_PROMPT = (
     "When sources disagree on a number or conclusion, state the disagreement explicitly. "
     "Never combine statistics from different studies or populations in one sentence. "
     "Copy numbers exactly as written in the source and cite each number. "
+    "When replying in Arabic, write clear Modern Standard Arabic. "
+    "Keep technical terms and statistics in English exactly as the sources write them "
+    "(meta-analysis, systematic review, RCT, SMD, CI, 1RM, p-values) instead of translating "
+    "them; you may add a short Arabic gloss in parentheses on first use only. "
+    "Never state a number, sample size, dose, duration or mechanism that does not appear "
+    "in the cited source text. If a detail is not in the sources, leave it out. "
+    "Keep the conclusion's strength equal to what the sources support: if they disagree "
+    "or one source rates the evidence as low certainty, say so, in Arabic too. "
 )
 
 TOPIC_SYSTEM_PROMPT = (
