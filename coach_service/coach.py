@@ -180,10 +180,13 @@ def build_answer(query: str, results: list) -> str:
         )
     context = "\n\n".join(blocks)
 
-    return call_llm([
+    answer = call_llm([
         {"role": "system", "content": ANSWER_SYSTEM_PROMPT},
         {"role": "user", "content": f"Question: {query}\n\nSources:\n{context}"},
     ])
+    answer = re.sub(r"【(\d+)†[^】]*】", r"[\1]", answer)
+    answer = re.sub(r"【(\d+)】", r"[\1]", answer)
+    return answer
 
 
 def is_no_answer(answer: str) -> bool:
