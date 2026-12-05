@@ -180,6 +180,19 @@ def build_answer(query: str, results: list) -> str:
         )
     context = "\n\n".join(blocks)
 
+    logging.info(
+        "Answer sources: %s",
+        [
+            {
+                "number": number,
+                "similarity": r["similarity"],
+                "credibility": r["credibility_score"],
+                "title": r["title"],
+            }
+            for number, r in enumerate(results, start=1)
+        ],
+    )
+
     answer = call_llm([
         {"role": "system", "content": ANSWER_SYSTEM_PROMPT},
         {"role": "user", "content": f"Question: {query}\n\nSources:\n{context}"},
