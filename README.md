@@ -69,7 +69,13 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open `http://localhost:8000/`. The `coach_state` named volume preserves `metadata.db` and `faiss_index.bin` between restarts.
+Open `http://localhost:8000/`. The `coach_state` named volume preserves `metadata.db` and `faiss_index.bin` under `/data` between restarts. A fresh volume starts with an empty library.
+
+To seed the library with demo topics:
+
+```bash
+docker compose run --rm research-coach python scripts/seed_demo_topics.py
+```
 
 On the first start, the embedding model `intfloat/multilingual-e5-small` is downloaded by Sentence Transformers. This download needs network access and may take several minutes; later starts reuse the cached model and local index data.
 

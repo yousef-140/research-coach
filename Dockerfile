@@ -10,6 +10,10 @@ RUN useradd --create-home --uid 10001 app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+RUN mkdir -p /data && chown app:app /data
+ENV METADATA_DB_PATH=/data/metadata.db \
+    FAISS_INDEX_PATH=/data/faiss_index.bin
+
 COPY --chown=app:app . .
 
 USER app

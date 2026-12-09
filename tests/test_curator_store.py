@@ -1,3 +1,4 @@
+import importlib
 import sqlite3
 
 import numpy as np
@@ -6,6 +7,8 @@ import pytest
 from agents.curator import normalize_doi, normalize_title, run_curator
 from coach_service.coach import is_valid_topic
 from schemas.source import Source, SourceList, SourceType
+import tools.faiss_index as faiss_index_module
+import tools.metadata_store as metadata_store_module
 from tools.metadata_store import MetadataStore
 
 
@@ -58,7 +61,7 @@ class FakeEmbedder:
 
 
 class FakeIndex:
-    def __init__(self, dimension, path="faiss_index.bin"):
+    def __init__(self, dimension, path="test.faiss"):
         self.dimension = dimension
         self.index = type("Index", (), {"ntotal": 0})()
 
@@ -123,7 +126,11 @@ def test_curator_deduplicates_existing_database_url(monkeypatch, tmp_path):
 
 def test_metadata_store_migrates_missing_chunk_columns(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    conn = sqlite3.connect(tmp_path / "metadata.db")
+    db_path = tmp_path / "state" / "metadata.db"
+    monkeypatch.setenv("METADATA_DB_PATH", str(db_path))
+    monkeypatch.setattr(metadata_store_module, "METADATA_DB_PATH", str(db_path))
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
     conn.execute("CREATE TABLE chunks (chunk_id TEXT PRIMARY KEY, text TEXT, url TEXT, title TEXT, topic TEXT, credibility_score REAL, faiss_position INTEGER)")
     conn.commit()
     conn.close()
@@ -136,6 +143,10 @@ def test_metadata_store_migrates_missing_chunk_columns(tmp_path, monkeypatch):
 
 def test_metadata_store_doi_and_title_lookup_normalized(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    db_path = tmp_path / "nested" / "metadata.db"
+    monkeypatch.setenv("METADATA_DB_PATH", str(db_path))
+    monkeypatch.setattr(metadata_store_module, "METADATA_DB_PATH", str(db_path))
+
     store = MetadataStore()
     store.insert_chunk(
         "stored", "text", "https://stored.example", "Effects of Sleep!", "sleep",
@@ -144,3 +155,48 @@ def test_metadata_store_doi_and_title_lookup_normalized(tmp_path, monkeypatch):
 
     assert store.doi_exists("10.1234/test") is True
     assert store.title_exists("Effects of Sleep") is True
+
+
+def test_faiss_index_path_env_var(monkeypatch, tmp_path):
+    faiss_path = tmp_path / "nested" / "custom.faiss"
+    monkeypatch.setenv("FAISS_INDEX_PATH", str(faiss_path))
+    importlib.reload(faiss_index_module)
+
+    index = faiss_index_module.FaissIndex(768)
+
+    assert index.path == str(faiss_path)
+    assert faiss_path.parent.is_dir()
+
+    monkeypatch.delenv("FAISS_INDEX_PATH", raising=False)
+    importlib.reload(faiss_index_module)
+
+
+def test_metadata_store_path_env_var(monkeypatch, tmp_path):
+    db_path = tmp_path / "nested" / "custom.db"
+    monkeypatch.setenv("METADATA_DB_PATH", str(db_path))
+    importlib.reload(metadata_store_module)
+
+    store = metadata_store_module.MetadataStore()
+
+    assert store.db_path == str(db_path)
+    assert db_path.exists()
+
+    monkeypatch.delenv("METADATA_DB_PATH", raising=False)
+    importlib.reload(metadata_store_module)
+
+
+def test_curator_uses_custom_metadata_store_path(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    db_path = tmp_path / "state" / "custom_metadata.db"
+    monkeypatch.setenv("METADATA_DB_PATH", str(db_path))
+    monkeypatch.setattr(metadata_store_module, "METADATA_DB_PATH", str(db_path))
+
+    monkeypatch.setattr("agents.curator.get_embedder", lambda: FakeEmbedder())
+    monkeypatch.setattr("agents.curator.FaissIndex", FakeIndex)
+
+    sources = SourceList(sources=[source("New Study", "https://newstudy.example")])
+    assert run_curator(sources, "sleep research") == 1
+
+    store = MetadataStore()
+    assert store.db_path == str(db_path)
+    assert store.title_exists("New Study") is True

@@ -1,12 +1,20 @@
 import sqlite3
 import datetime
 import json
+import os
 import re
+from pathlib import Path
+
+
+METADATA_DB_PATH = os.getenv("METADATA_DB_PATH", "metadata.db")
 
 
 class MetadataStore:
     def __init__(self):
-        connn = sqlite3.connect('metadata.db')
+        db_path = Path(METADATA_DB_PATH)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path = str(db_path)
+        connn = sqlite3.connect(db_path)
         cursor = connn.cursor()
         self.conn = connn
         self.cursor = cursor

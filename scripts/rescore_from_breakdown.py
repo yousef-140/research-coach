@@ -4,8 +4,9 @@ import sqlite3
 from pathlib import Path
 
 from agents.critic import study_design_score
+from tools.metadata_store import METADATA_DB_PATH
 
-DB_PATH = Path(__file__).resolve().parent.parent / "metadata.db"
+DB_PATH = Path(METADATA_DB_PATH)
 
 
 def parse_args():
