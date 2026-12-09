@@ -38,6 +38,18 @@ uvicorn coach_service.main:app
 
 Open `http://localhost:8000/` and enter an invite code.
 
+## Run with Docker
+
+```bash
+cp .env.example .env
+# Fill in the provider and application keys in .env.
+docker compose up --build
+```
+
+Open `http://localhost:8000/`. The `coach_state` named volume preserves `metadata.db` and `faiss_index.bin` between restarts.
+
+On the first start, the embedding model `intfloat/multilingual-e5-small` is downloaded by Sentence Transformers. This download needs network access and may take several minutes; later starts reuse the cached model and local index data.
+
 ## API
 
 All routes except `/`, `/health` and `/login` need an `X-API-Key` header (the web page gets it from the server after login).
