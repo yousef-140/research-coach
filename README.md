@@ -1,5 +1,7 @@
 # research-coach
 
+[![CI](https://github.com/yousef-140/research-coach/actions/workflows/ci.yml/badge.svg)](https://github.com/yousef-140/research-coach/actions/workflows/ci.yml)
+
 An AI research assistant that answers your questions from recent papers and articles, with numbered sources and a credibility score for each one. Follow a topic and it keeps itself up to date.
 
 Works in Arabic and English with no translation layer.
@@ -13,6 +15,27 @@ Works in Arabic and English with no translation layer.
 5. **Scheduler** refreshes followed topics and saves a digest.
 
 Embeddings use `intfloat/multilingual-e5-small`. LLM calls go through one wrapper with automatic fallback (Gemini, then Groq).
+
+```mermaid
+flowchart LR
+    U[User] --> API[FastAPI]
+    API --> Coach[Coach]
+    Coach --> Retrieve[Retriever]
+    Retrieve --> Embed[Embedder]
+    Retrieve --> FAISS[(FAISS index)]
+    Retrieve --> DB[(metadata.db)]
+    Coach --> Answer[LLM answer with citations]
+
+    Scout[Scout] --> Curator[Curator]
+    Curator --> Embed
+    Curator --> FAISS
+    Curator --> DB
+    Scheduler[Scheduler] --> Scout
+    Scheduler --> Digest[Digest]
+
+    Critic[Critic] --> DB
+    Curator --> Critic
+```
 
 ## Setup
 
@@ -63,6 +86,12 @@ All routes except `/`, `/health` and `/login` need an `X-API-Key` header (the we
 | `DELETE /subscribe/{topic}` | Unfollow a topic |
 | `GET /digest/{topic}` | Latest digest |
 | `GET /health` | Health check |
+
+## Limitations
+
+- Q&A is single-turn; the API does not maintain conversation history.
+- The preloaded library is small and depends on the topics and sources already researched.
+- Credibility scores are heuristics, not evidence-of-effectiveness or ground-truth quality judgments.
 
 ## Notes
 
