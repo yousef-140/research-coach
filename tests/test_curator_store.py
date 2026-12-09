@@ -1,0 +1,146 @@
+import sqlite3
+
+import numpy as np
+import pytest
+
+from agents.curator import normalize_doi, normalize_title, run_curator
+from coach_service.coach import is_valid_topic
+from schemas.source import Source, SourceList, SourceType
+from tools.metadata_store import MetadataStore
+
+
+@pytest.mark.parametrize(
+    ("topic", "valid"),
+    [
+        ("sleep", False),
+        ("sleep research", True),
+        ("one two three four five six seven eight", True),
+        ("one two three four five six seven eight nine", False),
+        ("protein research?", False),
+    ],
+)
+def test_is_valid_topic(topic, valid):
+    assert is_valid_topic(topic) is valid
+
+
+@pytest.mark.parametrize(
+    ("doi", "normalized"),
+    [
+        (None, ""),
+        ("", ""),
+        ("https://doi.org/10.1234/ABC", "10.1234/abc"),
+        ("http://doi.org/10.5678/Test", "10.5678/test"),
+    ],
+)
+def test_normalize_doi(doi, normalized):
+    assert normalize_doi(doi) == normalized
+
+
+@pytest.mark.parametrize(
+    ("title", "normalized"),
+    [
+        (None, ""),
+        ("", ""),
+        ("  Muscle & Protein 2026! ", "muscleprotein2026"),
+        ("Effects of Sleep—Recovery", "effectsofsleeprecovery"),
+    ],
+)
+def test_normalize_title(title, normalized):
+    assert normalize_title(title) == normalized
+
+
+class FakeEmbedder:
+    def encode(self, texts, is_query=False):
+        vectors = np.ones((len(texts), 384), dtype=np.float32)
+        if is_query:
+            return vectors
+        return vectors
+
+
+class FakeIndex:
+    def __init__(self, dimension, path="faiss_index.bin"):
+        self.dimension = dimension
+        self.index = type("Index", (), {"ntotal": 0})()
+
+    def add(self, vectors):
+        self.index.ntotal += len(vectors)
+
+    def remove_positions(self, positions):
+        self.index.ntotal = max(0, self.index.ntotal - len(positions))
+
+
+def source(title, url, doi=None, content=None, year=2024):
+    return Source(
+        title=title,
+        url=url,
+        content=content or f"Content for {title}",
+        source_type=SourceType.ACADEMIC,
+        year=year,
+        venue="Test Journal",
+        doi=doi,
+        citation_count=25,
+        pub_types=["Randomized Controlled Trial"],
+    )
+
+
+def test_curator_deduplicates_matching_doi(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("agents.curator.get_embedder", lambda: FakeEmbedder())
+    monkeypatch.setattr("agents.curator.FaissIndex", FakeIndex)
+
+    sources = SourceList(sources=[
+        source("A", "https://one.example/paper", doi="10.1000/test"),
+        source("B", "https://two.example/paper", doi="https://doi.org/10.1000/TEST"),
+    ])
+
+    assert run_curator(sources, "sleep research") == 1
+
+
+def test_curator_deduplicates_matching_title(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("agents.curator.get_embedder", lambda: FakeEmbedder())
+    monkeypatch.setattr("agents.curator.FaissIndex", FakeIndex)
+
+    sources = SourceList(sources=[
+        source("Effect of Sleep!", "https://one.example/paper"),
+        source("Effect of Sleep", "https://two.example/paper"),
+    ])
+
+    assert run_curator(sources, "sleep research") == 1
+
+
+def test_curator_deduplicates_existing_database_url(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    store = MetadataStore()
+    store.insert_chunk("old", "old text", "https://existing.example/paper", "Old", "sleep", 0)
+
+    monkeypatch.setattr("agents.curator.get_embedder", lambda: pytest.fail("Embedder should not be called"))
+    monkeypatch.setattr("agents.curator.FaissIndex", lambda dimension: pytest.fail("FAISS should not be called"))
+
+    sources = SourceList(sources=[source("New", "https://existing.example/paper")])
+    assert run_curator(sources, "sleep research") == 0
+
+
+def test_metadata_store_migrates_missing_chunk_columns(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    conn = sqlite3.connect(tmp_path / "metadata.db")
+    conn.execute("CREATE TABLE chunks (chunk_id TEXT PRIMARY KEY, text TEXT, url TEXT, title TEXT, topic TEXT, credibility_score REAL, faiss_position INTEGER)")
+    conn.commit()
+    conn.close()
+
+    store = MetadataStore()
+    columns = {row[1] for row in store.cursor.execute("PRAGMA table_info(chunks)").fetchall()}
+
+    assert {"year", "venue", "doi", "citation_count", "pub_types", "source_type", "score_breakdown"} <= columns
+
+
+def test_metadata_store_doi_and_title_lookup_normalized(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    store = MetadataStore()
+    store.insert_chunk(
+        "stored", "text", "https://stored.example", "Effects of Sleep!", "sleep",
+        0, doi="https://doi.org/10.1234/Test", pub_types=["Review"],
+    )
+
+    assert store.doi_exists("10.1234/test") is True
+    assert store.title_exists("Effects of Sleep") is True
