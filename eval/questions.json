@@ -1,12 +1,24 @@
-[
-  "Does creatine improve strength in trained athletes?",
-  "What is creatine's evidence for muscle hypertrophy?",
-  "What dosage of creatine is commonly used for supplementation?",
-  "What risks or side effects are associated with creatine?",
-  "What is the interference effect in concurrent training?",
-  "How does concurrent training affect strength gains?",
-  "How does concurrent training affect aerobic gains?",
-  "How much protein is needed for muscle growth?",
-  "How does protein intake timing affect muscle hypertrophy?",
-  "Does protein supplementation improve recovery after resistance training?"
-]
+{
+  "in_scope": [
+    "Can creatine monohydrate increase 1RM strength in experienced lifters?",
+    "What changes in maximal strength have creatine trials reported?",
+    "Which creatine dosing schedules are supported for trained athletes?",
+    "How does creatine affect lean mass during resistance exercise?",
+    "When resistance and endurance work are combined, what is the interference effect?",
+    "What happens to lower-body strength when concurrent endurance and resistance sessions are programmed together?",
+    "Does adding running or cycling reduce hypertrophy in a concurrent-training plan?",
+    "How does mixing aerobic and lifting sessions influence endurance adaptation?",
+    "What daily protein range is associated with muscle gain in resistance-trained people?",
+    "Is 1.6 g/kg protein sufficient for optimizing hypertrophy?",
+    "Should protein be consumed immediately around a workout for maximum muscle growth?",
+    "Can supplemental protein improve recovery after a heavy lifting session?"
+  ],
+  "out_of_scope": [
+    "What sleep duration is associated with better academic performance in adolescents?",
+    "Does intermittent fasting improve weight loss compared with continuous calorie restriction?",
+    "What is the evidence for omega-3 supplements in preventing cardiovascular disease?",
+    "How does resistance training affect blood pressure in adults?",
+    "How effective are vaccines for preventing seasonal influenza?",
+    "What interventions improve medication adherence in older adults?"
+  ]
+}
