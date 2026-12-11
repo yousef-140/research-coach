@@ -35,9 +35,10 @@ def run_curator(source_list: SourceList, topic: str) -> int:
     batch_titles = {}
 
     for source in source_list.sources:
+        clean_title = strip_trailing_title_star(source.title)
         chunk_id = hashlib.md5(source.content.encode("utf-8")).hexdigest()
         doi = normalize_doi(source.doi)
-        title = normalize_title(source.title)
+        title = normalize_title(clean_title)
 
         if chunk_id in seen_ids:
             continue
@@ -45,7 +46,7 @@ def run_curator(source_list: SourceList, topic: str) -> int:
             continue
         if doi and metadata_store.doi_exists(source.doi):
             continue
-        if title and metadata_store.title_exists(source.title):
+        if title and metadata_store.title_exists(clean_title):
             continue
 
         existing = batch_dois.get(doi) if doi else None
@@ -106,7 +107,7 @@ def run_curator(source_list: SourceList, topic: str) -> int:
                 chunk_id=chunk_id,
                 text=source.content,
                 url=source.url,
-                title=source.title,
+                title=strip_trailing_title_star(source.title),
                 topic=topic,
                 faiss_position=starting_position + offset,
                 year=source.year,
@@ -127,3 +128,7 @@ def run_curator(source_list: SourceList, topic: str) -> int:
         raise
 
     return len(kept)
+
+
+def strip_trailing_title_star(title: str | None) -> str:
+    return re.sub(r"\*+\s*$", "", (title or "").strip()).strip()

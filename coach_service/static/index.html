@@ -233,7 +233,7 @@ function render(query, d){
     const sourceNumber = s.number ?? i+1;
     return `<a class="src" id="s${sourceNumber}" href="${esc(s.url||"#")}" target="_blank" rel="noopener noreferrer">
       <div class="ring" style="--v:${pct};--c:${ringColor(pct)}" title="Credibility score"><b>${v.toFixed(1)}</b></div>
-      <div><h3 dir="auto">${sourceNumber}. ${esc(s.title||s.url||"Source")}</h3><small>Credibility ${v.toFixed(1)} of ${SCORE_MAX}</small>
+      <div><h3 dir="auto">${sourceNumber}. ${esc(stripTitle(s.title||s.url||"Source"))}</h3><small>Credibility ${v.toFixed(1)} of ${SCORE_MAX}</small>
       ${s.score_breakdown ? `<details class="breakdown"><summary>Score breakdown</summary>${Object.entries(s.score_breakdown).map(([name,item])=>`<div><b>${esc(name.replaceAll("_"," "))}: ${Number(item.score).toFixed(1)}</b><br><small>${esc(item.reason||"")}</small></div>`).join("")}</details>` : ""}
       </div></a>`}).join("")}</div>`:""}`;
   const f = $("#fol"); if(f) f.onclick = ()=>follow($("#ftopic").value.trim());
@@ -279,12 +279,13 @@ $("#dchips").onclick = async e => {
     const d = await api("/digest/"+encodeURIComponent(topic));
     const raw = d.digest ?? d.items ?? d.entries ?? [];
     const items = Array.isArray(raw) ? raw : String(raw).split(/\n{2,}/).filter(Boolean);
-    out.innerHTML = items.length ? items.map(i=>`<div class="item" dir="auto">${esc(typeof i==="string"?i:(i.title||i.text||JSON.stringify(i)))}</div>`).join("") : `<div class="empty">Nothing new on this topic yet.</div>`;
+    out.innerHTML = items.length ? items.map(i=>`<div class="item" dir="auto">${esc(typeof i=== "string"?i:stripTitle(i.title||i.text||JSON.stringify(i)))}</div>`).join("") : `<div class="empty">Nothing new on this topic yet.</div>`;
   }catch(err){
     if(err.message==="http 404"){ out.innerHTML = `<div class="empty">No digest for this topic yet. The first one appears after the initial research finishes.</div>`; return; }
     out.innerHTML = `<div class="err">Couldn't load updates. Check that the server is running and try again.</div>`;
   }
 };
+const stripTitle = s => String(s ?? "").replace(/\*+\s*$/, "").trim();
 </script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import sqlite3
 import numpy as np
 import pytest
 
-from agents.curator import normalize_doi, normalize_title, run_curator
+from agents.curator import normalize_doi, normalize_title, run_curator, strip_trailing_title_star
 from coach_service.coach import is_valid_topic
 from schemas.source import Source, SourceList, SourceType
 import tools.faiss_index as faiss_index_module
@@ -224,3 +224,8 @@ def test_subscription_lookup_is_case_insensitive(tmp_path, monkeypatch):
     store.add_subscription("Creatine Strength", "daily")
 
     assert store.get_subscription("creatine strength") is not None
+
+
+def test_strip_trailing_title_star():
+    assert strip_trailing_title_star("Meditative Therapies*") == "Meditative Therapies"
+    assert strip_trailing_title_star("Protein Review ***") == "Protein Review"
