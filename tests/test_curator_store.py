@@ -200,3 +200,27 @@ def test_curator_uses_custom_metadata_store_path(monkeypatch, tmp_path):
     store = MetadataStore()
     assert store.db_path == str(db_path)
     assert store.title_exists("New Study") is True
+
+
+def test_answer_question_returns_clean_extracted_topic(monkeypatch):
+    monkeypatch.setattr(
+        "coach_service.coach.extract_topic",
+        lambda query: "creatine strength trained athletes",
+    )
+    monkeypatch.setattr("coach_service.coach.retrieve", lambda queries, top_k=5: [])
+
+    from coach_service.coach import answer_question
+
+    result = answer_question(
+        "what do metaanalysis say about creatine for strenth in expercined lifters",
+        auto_research=False,
+    )
+    assert result["topic"] == "creatine strength trained athletes"
+
+
+def test_subscription_lookup_is_case_insensitive(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    store = MetadataStore()
+    store.add_subscription("Creatine Strength", "daily")
+
+    assert store.get_subscription("creatine strength") is not None

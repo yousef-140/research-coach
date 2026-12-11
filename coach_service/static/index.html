@@ -227,7 +227,7 @@ function render(query, d){
     <div class="body" dir="auto">${text}</div>
   </article>
   ${d.notice ? `<div class="item">${esc(d.notice)}</div>` : ""}
-  ${!followed ? `<div class="follow"><span>Keep this topic up to date:</span><input id="ftopic" maxlength="100" dir="auto" value="${esc(lastTopic || query.slice(0,100))}" aria-label="Topic to follow"><button id="fol">Follow topic</button></div>` : ""}
+  ${!followed ? `<div class="follow"><span>Keep this topic up to date:</span><input id="ftopic" maxlength="100" dir="auto" value="${esc(lastTopic || "")}" placeholder="Enter a research topic" aria-label="Topic to follow"><button id="fol">Follow topic</button></div>` : ""}
   ${sources.length?`<h2>Sources</h2><div class="sources">${sources.map((s,i)=>{
     const v = normScore(s), pct = Math.round(v/SCORE_MAX*100);
     const sourceNumber = s.number ?? i+1;

@@ -1,6 +1,8 @@
 import logging
 import numpy as np
 import re
+from collections import Counter
+from functools import lru_cache
 
 from dotenv import load_dotenv
 
@@ -69,6 +71,7 @@ TOPIC_SYSTEM_PROMPT = (
     "Turn the user's question into a short English research topic for searching "
     "academic papers and the web. "
     "The question may be in any language; the topic must always be in English. "
+    "Correct spelling mistakes and typographical errors before producing the topic. "
     "Rules: 2 to 8 words; a noun phrase, not a question or a command; remove "
     "first-person words and request wording such as 'my', 'give me', 'how can I', "
     "'advice'; keep the key subject and the field or population it concerns. "
@@ -76,16 +79,20 @@ TOPIC_SYSTEM_PROMPT = (
     "Examples: "
     "'how can i treat my child if he is starting teenage years' -> "
     "'parenting strategies for early adolescence'; "
+    "'what do metaanalysis say about creatine for strenth in expercined lifters' -> "
+    "'creatine meta-analysis strength trained athletes'; "
     "'give me some advices to be a master in making relationships' -> "
     "'interpersonal relationship building skills'."
 )
 
 
 def is_valid_topic(topic: str) -> bool:
+    topic = " ".join((topic or "").split())
     words = topic.split()
     return TOPIC_MIN_WORDS <= len(words) <= TOPIC_MAX_WORDS and "?" not in topic
 
 
+@lru_cache(maxsize=256)
 def extract_topic(query: str):
     for attempt in range(TOPIC_ATTEMPTS):
         try:
@@ -99,7 +106,7 @@ def extract_topic(query: str):
             logging.warning(f"Topic extraction failed: {type(e).__name__}: {e}")
             return None
         lines = text.strip().splitlines()
-        topic = lines[0].strip().strip("\"'").rstrip(".") if lines else ""
+        topic = " ".join(lines[0].strip().strip("\"'").rstrip(".").split()) if lines else ""
         if is_valid_topic(topic):
             return topic
         logging.warning(f"Rejected extracted topic (attempt {attempt + 1}/{TOPIC_ATTEMPTS}): {topic!r}")
@@ -126,7 +133,7 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
         chunk_data = metadata_store.get_chunk_by_position(position)
         if not chunk_data:
             continue
-        chunk_id, text, url, title, credibility_score, year, venue, doi, citation_count, pub_types, source_type, score_breakdown = chunk_data
+        chunk_id, text, url, title, credibility_score, year, venue, doi, citation_count, pub_types, source_type, score_breakdown, topic = chunk_data
         chunk_vector = faiss_index.index.reconstruct(position)
         similarity = max(cosine(query_vector, chunk_vector) for query_vector in vectors)
         if credibility_score is not None and credibility_score < MIN_CREDIBILITY:
@@ -146,6 +153,7 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
             "pub_types": pub_types,
             "source_type": source_type,
             "score_breakdown": score_breakdown,
+            "topic": topic,
             "similarity": round(similarity, 3),
             "combined_score": round(combined_score, 3),
         })
@@ -240,12 +248,35 @@ def attempt_research(query: str, topic: str = None, extracted_topic: str = None)
     return used_topic, "research_failed", notice, False
 
 
+def resolve_answer_topic(client_topic, research_topic_used, extracted_topic, results):
+    client_topic = " ".join((client_topic or "").split())[:CLIENT_TOPIC_MAX_CHARS]
+    if is_valid_topic(client_topic):
+        return client_topic
+
+    research_topic_used = " ".join((research_topic_used or "").split())
+    if is_valid_topic(research_topic_used):
+        return research_topic_used
+
+    extracted_topic = " ".join((extracted_topic or "").split())
+    if is_valid_topic(extracted_topic):
+        return extracted_topic
+
+    source_topics = Counter(
+        " ".join(str(result.get("topic") or "").split())
+        for result in results
+        if is_valid_topic(result.get("topic") or "")
+    )
+    if source_topics:
+        return source_topics.most_common(1)[0][0]
+    return None
+
+
 def answer_question(query: str, auto_research: bool = True, topic: str = None) -> dict:
-    is_non_ascii = not query.isascii()
-    extracted_topic = extract_topic(query) if is_non_ascii else None
+    extracted_topic = extract_topic(query)
     retrieval_queries = [query, extracted_topic] if extracted_topic else [query]
     results = keep_relevant(retrieve(retrieval_queries))
-    used_topic = extracted_topic
+    used_topic = None
+    research_topic_used = None
 
     status = "not_needed"
     notice = None
@@ -253,6 +284,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
 
     if len(results) < MIN_GOOD_RESULTS and auto_research:
         used_topic, status, notice, ok = attempt_research(query, topic, extracted_topic)
+        research_topic_used = used_topic
         searched = True
         if ok:
             results = keep_relevant(retrieve([query, used_topic]))
@@ -263,6 +295,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
         answer = None
         if auto_research and not searched:
             used_topic, status, notice, ok = attempt_research(query, topic, extracted_topic)
+            research_topic_used = used_topic
             searched = True
             if ok:
                 results = keep_relevant(retrieve([query, used_topic]))
@@ -271,6 +304,8 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
                     if not is_no_answer(retry):
                         answer = retry
 
+    clean_topic = resolve_answer_topic(topic, research_topic_used, extracted_topic, results)
+
     if answer is None:
         if status == "researched":
             status = "searched_no_results"
@@ -278,7 +313,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
         return {
             "answer": "I couldn't find reliable sources that answer this yet.",
             "sources": [],
-            "topic": used_topic,
+            "topic": clean_topic,
             "research_status": status,
             "notice": notice,
         }
@@ -286,7 +321,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
     return {
         "answer": answer,
         "sources": cited_sources(answer, results),
-        "topic": used_topic,
+        "topic": clean_topic,
         "research_status": status,
         "notice": notice,
     }

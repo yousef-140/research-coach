@@ -121,7 +121,7 @@ class MetadataStore:
         self.cursor.execute(
             '''SELECT chunk_id, text, url, title, credibility_score,
                       year, venue, doi, citation_count, pub_types,
-                      source_type, score_breakdown
+                      source_type, score_breakdown, topic
                FROM chunks WHERE faiss_position = ?''',
             (faiss_position,)
         )
@@ -162,8 +162,8 @@ class MetadataStore:
 
     def get_subscription(self, topic):
         self.cursor.execute(
-            "SELECT topic, frequency, last_run FROM subscriptions WHERE topic = ?",
-            (topic,)
+            "SELECT topic, frequency, last_run FROM subscriptions WHERE lower(topic) = lower(?)",
+            (topic,),
         )
         return self.cursor.fetchone()
 

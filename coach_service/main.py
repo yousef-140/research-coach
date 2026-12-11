@@ -247,16 +247,20 @@ def ask(request: AskRequest):
 
 @app.post("/subscribe", dependencies=[Depends(rate_limit("subscribe"))])
 def subscribe(request: Subscription, background_tasks: BackgroundTasks):
+    topic = normalize_subscription_topic(request.topic)
     metadata_store = MetadataStore()
-    existing_subscription = metadata_store.get_subscription(request.topic)
+    existing_subscription = metadata_store.get_subscription(topic)
     if existing_subscription:
-        topic, frequency, last_run = existing_subscription
-        return {"status": "already_subscribed", "topic": topic, "frequency": frequency}
+        stored_topic, frequency, last_run = existing_subscription
+        return {"status": "already_subscribed", "topic": stored_topic, "frequency": frequency}
 
-    metadata_store.add_subscription(request.topic, request.frequency)
-    background_tasks.add_task(run_and_digest, request.topic)
-    topic, frequency, last_run = metadata_store.get_subscription(request.topic)
-    return {"status": "subscribed", "topic": topic, "frequency": frequency}
+    metadata_store.add_subscription(topic, request.frequency)
+    background_tasks.add_task(run_and_digest, topic)
+    stored_subscription = metadata_store.get_subscription(topic)
+    if stored_subscription:
+        stored_topic, frequency, last_run = stored_subscription
+        return {"status": "subscribed", "topic": stored_topic, "frequency": frequency}
+    return {"status": "subscribed", "topic": topic, "frequency": request.frequency}
 
 
 @app.delete("/subscribe/{topic}", dependencies=[Depends(rate_limit("subscribe"))])
@@ -275,3 +279,19 @@ def get_digest(topic: str):
         raise HTTPException(status_code=404, detail="No digest found for this topic yet")
     content, created_at = digest
     return {"topic": topic, "digest": content, "created_at": created_at}
+
+
+def normalize_subscription_topic(raw_topic: str) -> str:
+    topic = " ".join((raw_topic or "").split())
+    if coach.is_valid_topic(topic):
+        return topic
+
+    extracted = coach.extract_topic(topic)
+    extracted = " ".join((extracted or "").split())
+    if coach.is_valid_topic(extracted):
+        return extracted
+
+    raise HTTPException(
+        status_code=422,
+        detail="Topic must contain 2 to 8 words and cannot contain a question mark. Try a short noun phrase.",
+    )
