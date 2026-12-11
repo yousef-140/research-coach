@@ -26,17 +26,20 @@ logging.basicConfig(level=logging.INFO)
 
 API_KEYS = [k.strip() for k in os.getenv("API_KEYS", "").split(",") if k.strip()]
 if not API_KEYS:
-    raise RuntimeError("API_KEYS is not set in .env")
+    raise RuntimeError("Missing required environment variable: API_KEYS")
 
 UI_KEY = os.getenv("UI_API_KEY", "").strip()
-if not UI_KEY or UI_KEY not in API_KEYS:
+if not UI_KEY:
+    raise RuntimeError("Missing required environment variable: UI_API_KEY")
+if UI_KEY not in API_KEYS:
     raise RuntimeError("UI_API_KEY must be set and also listed in API_KEYS")
 
 INVITE_CODES = [c.strip() for c in os.getenv("INVITE_CODES", "").split(",") if c.strip()]
 if not INVITE_CODES:
-    raise RuntimeError("INVITE_CODES is not set in .env")
+    raise RuntimeError("Missing required environment variable: INVITE_CODES")
 
 COOKIE_SECURE = os.getenv("COOKIE_SECURE") == "1"
+TRUST_CF_HEADER = os.getenv("TRUST_CF_HEADER") == "1"
 SESSION_TTL = 7 * 24 * 3600
 LOGIN_ATTEMPTS_PER_MIN = 5
 
@@ -60,9 +63,10 @@ _sessions = {}
 
 
 def client_ip(request: Request) -> str:
-    forwarded = request.headers.get("cf-connecting-ip")
-    if forwarded:
-        return forwarded
+    if TRUST_CF_HEADER:
+        forwarded = request.headers.get("cf-connecting-ip")
+        if forwarded:
+            return forwarded
     return request.client.host if request.client else "unknown"
 
 
