@@ -131,7 +131,8 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
 
     metadata_store = MetadataStore()
     vectors = get_embedder().encode(queries, is_query=True)
-    distances, indices = faiss_index.search(vectors, top_k=top_k)
+    canonical_vectors = vectors[:1]
+    distances, indices = faiss_index.search(canonical_vectors, top_k=top_k)
 
     positions = {int(p) for row in indices for p in row if int(p) != -1}
 

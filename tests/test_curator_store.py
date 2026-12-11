@@ -263,3 +263,57 @@ def test_build_retrieval_queries_uses_topic_and_question():
         "هل يحسن الكرياتين القوة؟",
         "creatine supplementation strength athletes",
     ) == ["creatine supplementation strength athletes", "هل يحسن الكرياتين القوة؟"]
+
+
+def test_digest_filters_and_clean_text():
+    from types import SimpleNamespace
+    from digest import generate_digest
+
+    class FakeStore:
+        def __init__(self):
+            self.saved = None
+        def get_chunk_by_id(self, chunk_id):
+            if chunk_id == "low":
+                return ("low", "", "https://low", "Low \"Finding\"", 1.0, None, None, None, None, None, None, {"relevance": {"score": 0.9}})
+            if chunk_id == "irrelevant":
+                return ("irrelevant", "", "https://irrelevant", "Irrelevant", 4.0, None, None, None, None, None, None, {"relevance": {"score": 0.2}})
+            return ("good", "", "https://good", "Good Finding", 4.5, None, None, None, None, None, None, {"relevance": {"score": 0.8}})
+        def save_digest(self, topic, digest):
+            self.saved = digest
+
+    store = FakeStore()
+    evaluations = [
+        SimpleNamespace(chunk_id="low", score=4.9, reason="low"),
+        SimpleNamespace(chunk_id="irrelevant", score=4.8, reason="irrelevant"),
+        SimpleNamespace(chunk_id="good", score=4.7, reason="Good reason"),
+    ]
+    digest = generate_digest({"topic": "test topic", "evaluations": evaluations, "chunks_stored": 3}, store)
+
+    assert "Low" not in digest
+    assert "Irrelevant" not in digest
+    assert "- Good Finding (https://good) | 4.7/5 | Good reason" in digest
+
+
+def test_digest_no_qualifying_finding():
+    from types import SimpleNamespace
+    from digest import generate_digest
+
+    class FakeStore:
+        def get_chunk_by_id(self, chunk_id):
+            return (chunk_id, "", "https://low", "Low", 1.0, None, None, None, None, None, None, {"relevance": {"score": 0.9}})
+        def save_digest(self, topic, digest):
+            pass
+
+    digest = generate_digest({
+        "topic": "test topic",
+        "evaluations": [SimpleNamespace(chunk_id="low", score=1.0, reason="low")],
+        "chunks_stored": 0,
+    }, FakeStore())
+    assert "No relevant new sources found" in digest
+
+
+def test_answer_prompt_scope_guard_rule():
+    from coach_service.coach import ANSWER_SYSTEM_PROMPT, NO_ANSWER_MARKER
+
+    assert "different population, intervention or outcome" in ANSWER_SYSTEM_PROMPT
+    assert f"reply exactly {NO_ANSWER_MARKER}" in ANSWER_SYSTEM_PROMPT

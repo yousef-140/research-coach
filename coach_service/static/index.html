@@ -279,7 +279,15 @@ $("#dchips").onclick = async e => {
     const d = await api("/digest/"+encodeURIComponent(topic));
     const raw = d.digest ?? d.items ?? d.entries ?? [];
     const items = Array.isArray(raw) ? raw : String(raw).split(/\n{2,}/).filter(Boolean);
-    out.innerHTML = items.length ? items.map(i=>`<div class="item" dir="auto">${esc(typeof i=== "string"?i:stripTitle(i.title||i.text||JSON.stringify(i)))}</div>`).join("") : `<div class="empty">Nothing new on this topic yet.</div>`;
+    out.innerHTML = items.length ? items.map(i=>{
+      const text = typeof i === "string" ? i : (i.title||i.text||JSON.stringify(i));
+      const lines = text.replace(/[“”"']/g, "").split(/\n/).map(line=>line.trim()).filter(Boolean);
+      const findings = lines.filter(line=>line.startsWith("- "));
+      const ordinary = lines.filter(line=>!line.startsWith("- "));
+      const ordinaryHtml = ordinary.map(line=>`<div class="item" dir="auto">${esc(line)}</div>`).join("");
+      const findingsHtml = findings.length ? `<ul>${findings.map(line=>`<li>${esc(stripTitle(line.replace(/^[-]\s*/, "")))}</li>`).join("")}</ul>` : "";
+      return ordinaryHtml + findingsHtml;
+    }).join("") : `<div class="empty">Nothing new on this topic yet.</div>`;
   }catch(err){
     if(err.message==="http 404"){ out.innerHTML = `<div class="empty">No digest for this topic yet. The first one appears after the initial research finishes.</div>`; return; }
     out.innerHTML = `<div class="err">Couldn't load updates. Check that the server is running and try again.</div>`;
