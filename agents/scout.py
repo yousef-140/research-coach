@@ -1,7 +1,10 @@
 import os
+import re
 import time
 import logging
+import threading
 import unicodedata
+import xml.etree.ElementTree as ET
 from urllib.parse import urlparse
 import requests
 from dotenv import load_dotenv
@@ -107,11 +110,19 @@ def fetch_tavily(query: str) -> list[Source]:
         content = article.get("content")
         if not (title and url and content):
             continue
+        metadata = {}
+        host = (urlparse(url).hostname or "").lower()
+        if host in ("pubmed.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov"):
+            try:
+                metadata = resolve_ncbi_metadata(url)
+            except Exception as e:
+                logging.warning(f"NCBI metadata resolution failed for '{url}': {type(e).__name__}: {e}")
         sources.append(Source(
             title=clean_text(title),
             url=url,
             content=clean_text(content)[:MAX_CHARS_PER_SOURCE],
             source_type=classify_source_type(url),
+            **metadata,
         ))
     return sources
 
@@ -142,31 +153,28 @@ def fetch_pubmed(query: str) -> list[Source]:
     )
     response.raise_for_status()
 
-    import xml.etree.ElementTree as ET
-    root = ET.fromstring(response.text)
     sources = []
-    for article in root.findall(".//PubmedArticle"):
-        pmid = article.findtext(".//PMID")
-        title_element = article.find(".//ArticleTitle")
-        title = element_text(title_element)
-        abstract_parts = article.findall(".//AbstractText")
-        abstract = clean_text(" ".join(element_text(part) for part in abstract_parts))
-        year_text = article.findtext(".//PubDate/Year")
-        journal_element = article.find(".//Journal/Title")
-        journal = element_text(journal_element)
-        doi = article.findtext(".//ArticleId[@IdType='doi']")
-        pub_types = [element_text(node) for node in article.findall(".//PublicationType")]
+    for article in response.json().get("result", {}).values():
+        if not isinstance(article, dict):
+            continue
+        pmid = article.get("uid")
+        title = article.get("title")
+        abstract = article.get("abstract")
+        year = article.get("pubdate", "").split()[0]
+        journal = article.get("source")
+        doi = article.get("elocationid")
+        if doi and not doi.startswith("http"):
+            doi = f"https://doi.org/{doi}"
         if not (pmid and title and abstract):
             continue
         sources.append(Source(
             title=clean_text(title),
             url=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
-            content=abstract[:MAX_CHARS_PER_SOURCE],
+            content=clean_text(abstract)[:MAX_CHARS_PER_SOURCE],
             source_type=SourceType.ACADEMIC,
-            year=int(year_text) if year_text and year_text.isdigit() else None,
+            year=int(year) if year and year.isdigit() else None,
             venue=journal,
             doi=doi,
-            pub_types=pub_types,
         ))
     return sources[:MAX_SOURCES_PER_QUERY]
 
@@ -223,6 +231,66 @@ def run_scout(topic: str) -> SourceList:
         raise RuntimeError("All search requests failed")
 
     return SourceList(sources=sources)
+
+
+_NCBI_LAST_REQUEST = 0.0
+_NCBI_LOCK = threading.Lock()
+
+
+def _ncbi_request(url: str, params: dict) -> requests.Response:
+    global _NCBI_LAST_REQUEST
+    with _NCBI_LOCK:
+        interval = 0.11 if os.getenv("NCBI_API_KEY") else 0.34
+        elapsed = time.monotonic() - _NCBI_LAST_REQUEST
+        if elapsed < interval:
+            time.sleep(interval - elapsed)
+        response = requests.get(url, params=params, timeout=REQUEST_TIMEOUT)
+        _NCBI_LAST_REQUEST = time.monotonic()
+    response.raise_for_status()
+    return response
+
+
+def resolve_ncbi_metadata(url: str) -> dict:
+    """Resolve year, venue and DOI for PubMed/PMC URLs; failures return {}."""
+    host = (urlparse(url).hostname or "").lower()
+    pmid = None
+    pmc_match = re.search(r"/articles/(PMC\d+)", url, re.I)
+    pubmed_match = re.search(r"/([^/]+)/?$", url.rstrip("/"))
+
+    if host == "pubmed.ncbi.nlm.nih.gov" and pubmed_match:
+        pmid = pubmed_match.group(1)
+    elif host == "pmc.ncbi.nlm.nih.gov" and pmc_match:
+        pmc_id = pmc_match.group(1).upper()
+        params = {"db": "pubmed", "term": f"{pmc_id}[pmcid]", "retmode": "json", "retmax": "1"}
+        api_key = os.getenv("NCBI_API_KEY")
+        if api_key:
+            params["api_key"] = api_key
+        search = _ncbi_request("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi", params)
+        pmid = search.json().get("esearchresult", {}).get("idlist", [None])[0]
+
+    if not pmid or not str(pmid).isdigit():
+        return {}
+
+    params = {"db": "pubmed", "id": str(pmid), "retmode": "xml"}
+    api_key = os.getenv("NCBI_API_KEY")
+    if api_key:
+        params["api_key"] = api_key
+    response = _ncbi_request("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi", params)
+    root = ET.fromstring(response.text)
+    article = root.find(".//PubmedArticle")
+    if article is None:
+        return {}
+
+    year_text = article.findtext(".//PubDate/Year")
+    venue = element_text(article.find(".//Journal/Title")) or None
+    doi = article.findtext(".//ArticleId[@IdType='doi']")
+    pub_types = [element_text(node) for node in article.findall(".//PublicationType")]
+    return {
+        "year": int(year_text) if year_text and year_text.isdigit() else None,
+        "venue": venue,
+        "doi": doi,
+        "pub_types": pub_types,
+    }
 
 
 if __name__ == "__main__":
