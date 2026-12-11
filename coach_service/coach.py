@@ -72,6 +72,8 @@ ANSWER_SYSTEM_PROMPT = (
     "sources agree; open with the conflict when they disagree. "
     "Describe effect sizes honestly: standardized mean differences below 0.2 are negligible to small. "
     "The word 'significant' means statistical significance only unless a practical effect is specified. "
+    "If the sources concern a different population, intervention or outcome than the question, "
+    f"reply exactly {NO_ANSWER_MARKER}. "
 )
 
 TOPIC_SYSTEM_PROMPT = (
