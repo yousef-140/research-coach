@@ -229,3 +229,28 @@ def test_subscription_lookup_is_case_insensitive(tmp_path, monkeypatch):
 def test_strip_trailing_title_star():
     assert strip_trailing_title_star("Meditative Therapies*") == "Meditative Therapies"
     assert strip_trailing_title_star("Protein Review ***") == "Protein Review"
+
+
+def test_build_answer_normalizes_citations(monkeypatch):
+    import coach_service.coach as coach
+
+    captured = {}
+
+    def fake_call_llm(messages, temperature=None):
+        captured["temperature"] = temperature
+        return "Evidence 【1†source】 and [2, 3]."
+
+    monkeypatch.setattr(coach, "call_llm", fake_call_llm)
+    answer = coach.build_answer("question", [{
+        "credibility_score": 4.0,
+        "title": "Test",
+        "url": "https://example.com",
+        "pub_types": [],
+        "source_type": "academic",
+        "year": 2026,
+        "text": "Evidence",
+        "similarity": 0.9,
+    }])
+
+    assert captured["temperature"] == 0
+    assert answer == "Evidence [1] and [2][3]."

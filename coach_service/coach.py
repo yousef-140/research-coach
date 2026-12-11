@@ -65,6 +65,13 @@ ANSWER_SYSTEM_PROMPT = (
     "in the cited source text. If a detail is not in the sources, leave it out. "
     "Keep the conclusion's strength equal to what the sources support: if they disagree "
     "or one source rates the evidence as low certainty, say so, in Arabic too. "
+    "Base the headline on human meta-analyses or systematic reviews when present. "
+    "State explicitly when evidence comes only from animals or special populations such as "
+    "patients or students, and never present it as general population evidence. "
+    "Do not open with a firm yes/no or words such as 'consistently' unless the highest-credibility "
+    "sources agree; open with the conflict when they disagree. "
+    "Describe effect sizes honestly: standardized mean differences below 0.2 are negligible to small. "
+    "The word 'significant' means statistical significance only unless a practical effect is specified. "
 )
 
 TOPIC_SYSTEM_PROMPT = (
@@ -212,9 +219,10 @@ def build_answer(query: str, results: list) -> str:
     answer = call_llm([
         {"role": "system", "content": ANSWER_SYSTEM_PROMPT},
         {"role": "user", "content": f"Question: {query}\n\nSources:\n{context}"},
-    ])
+    ], temperature=0)
     answer = re.sub(r"【(\d+)†[^】]*】", r"[\1]", answer)
     answer = re.sub(r"【(\d+)】", r"[\1]", answer)
+    answer = re.sub(r"\[(\d+)\s*,\s*(\d+(?:\s*,\s*\d+)*)\]", lambda m: "".join(f"[{number.strip()}]" for number in (m.group(1) + "," + m.group(2)).split(",")), answer)
     return answer
 
 
