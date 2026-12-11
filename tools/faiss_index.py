@@ -1,15 +1,20 @@
 import faiss
 import numpy as np
-import os 
+import os
+from pathlib import Path
+
+
+FAISS_INDEX_PATH = os.getenv("FAISS_INDEX_PATH", "faiss_index.bin")
 
 
 class FaissIndex:
-    def __init__(self, dimension: int, path: str = 'faiss_index.bin'):
+    def __init__(self, dimension: int, path: str | None = None):
         self.dimension = dimension
+        self.path = str(Path(path or FAISS_INDEX_PATH))
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self.index = faiss.IndexFlatIP(dimension)
-        self.path = path
-        if os.path.exists(path):
-            self.index = faiss.read_index(path)
+        if os.path.exists(self.path):
+            self.index = faiss.read_index(self.path)
 
     def add(self , vectors:np.ndarray):
         self.index.add(vectors)

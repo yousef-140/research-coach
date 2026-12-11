@@ -1,0 +1,12 @@
+services:
+  research-coach:
+    build: .
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - coach_state:/data
+
+volumes:
+  coach_state:

@@ -3,6 +3,24 @@ from tools.embedder import get_embedder
 from tools.faiss_index import FaissIndex
 
 EMBEDDING_DIMENSION = 384
+MIN_DIGEST_CREDIBILITY = 2.0
+MIN_DIGEST_RELEVANCE = 0.3
+
+
+def clean_digest_text(value: str) -> str:
+    return (value or "").replace('"', "").replace("'", "").replace("“", "").replace("”", "").strip()
+
+
+def relevance_from_breakdown(score_breakdown) -> float:
+    if not isinstance(score_breakdown, dict):
+        return 0.0
+    item = score_breakdown.get("relevance")
+    if not isinstance(item, dict):
+        return 0.0
+    try:
+        return float(item.get("score", 0.0))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def existing_chunks_for_topic(topic: str, metadata_store: MetadataStore, limit: int = 3):
@@ -43,7 +61,18 @@ def generate_digest(results, metadata_store):
         lines.append("No new sources were found.")
 
     if evaluations:
-        top_evaluations = sorted(evaluations, key=lambda x: x.score, reverse=True)[:3]
+        qualifying = []
+        for evaluation in evaluations:
+            chunk = metadata_store.get_chunk_by_id(evaluation.chunk_id)
+            if not chunk:
+                continue
+            _, _, url, title, credibility_score, *_rest = chunk
+            score_breakdown = chunk[11] if len(chunk) > 11 else None
+            if credibility_score is not None and float(credibility_score) >= MIN_DIGEST_CREDIBILITY:
+                if relevance_from_breakdown(score_breakdown) >= MIN_DIGEST_RELEVANCE:
+                    qualifying.append((evaluation, chunk))
+
+        top_evaluations = sorted(qualifying, key=lambda pair: pair[0].score, reverse=True)[:3]
         average_score = sum(e.score for e in evaluations) / len(evaluations)
         lines.extend([
             f"Evaluated chunks: {len(evaluations)}",
@@ -51,13 +80,14 @@ def generate_digest(results, metadata_store):
             "",
             "Top findings:",
         ])
-        for evaluation in top_evaluations:
-            chunk = metadata_store.get_chunk_by_id(evaluation.chunk_id)
-            if chunk:
+        if not top_evaluations:
+            lines.append("No relevant new sources found")
+        else:
+            for evaluation, chunk in top_evaluations:
                 _, _, url, title, *_ = chunk
-            else:
-                title, url = "Unknown source", ""
-            lines.append(f"- {title} ({url}) | {evaluation.score}/5 | {evaluation.reason}")
+                title = clean_digest_text(title)
+                reason = clean_digest_text(evaluation.reason)
+                lines.append(f"- {title} ({url}) | {evaluation.score}/5 | {reason}")
         digest = "\n".join(lines)
         metadata_store.save_digest(topic, digest)
         return digest
@@ -71,10 +101,21 @@ def generate_digest(results, metadata_store):
     if not existing_chunks:
         lines.append("- No existing sources available for this topic.")
     else:
+        qualifying_existing = []
         for chunk in existing_chunks:
-            _, _, url, title, credibility_score, *_ = chunk
-            score_label = f"{credibility_score}/5" if credibility_score is not None else "not scored yet"
-            lines.append(f"- {title} ({url}) | {score_label}")
+            _, _, url, title, credibility_score, *_rest = chunk
+            score_breakdown = chunk[11] if len(chunk) > 11 else None
+            if credibility_score is not None and float(credibility_score) >= MIN_DIGEST_CREDIBILITY:
+                if relevance_from_breakdown(score_breakdown) >= MIN_DIGEST_RELEVANCE:
+                    qualifying_existing.append(chunk)
+        if not qualifying_existing:
+            lines.append("No relevant new sources found")
+        else:
+            for chunk in qualifying_existing:
+                _, _, url, title, credibility_score, *_ = chunk
+                title = clean_digest_text(title)
+                score_label = f"{credibility_score}/5"
+                lines.append(f"- {title} ({url}) | {score_label}")
 
     digest = "\n".join(lines)
     metadata_store.save_digest(topic, digest)

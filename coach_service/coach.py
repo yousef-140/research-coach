@@ -1,6 +1,8 @@
 import logging
 import numpy as np
 import re
+from collections import Counter
+from functools import lru_cache
 
 from dotenv import load_dotenv
 
@@ -43,8 +45,10 @@ ANSWER_SYSTEM_PROMPT = (
     f"If they do not address it at all, reply with exactly {NO_ANSWER_MARKER} and nothing else. "
     "Reply in the same language as the question. "
     "Start directly with the answer, with no preamble such as 'Based on the context'. "
-    "If the question asks for advice, start with the most important advice and make "
-    "every point an action the reader can take, not a description of a concept. "
+    "Use advice mode only when the question explicitly asks for advice or actions, including "
+    "phrases such as 'should I', 'how can I', 'give me advice', 'كيف أ', 'نصائح', or 'هل أتناول'. "
+    "For plain evidence questions such as 'does X work', 'what do meta-analyses say', or 'هل يحسن X', "
+    "return an evidence summary, not a directive to start or take X. "
     "Be practical and concise, using short paragraphs or a short list. "
     "Cite sources inline as [1], [2] matching the source numbers. "
     "Prefer higher-credibility sources, and mention credibility only when sources "
@@ -63,12 +67,26 @@ ANSWER_SYSTEM_PROMPT = (
     "in the cited source text. If a detail is not in the sources, leave it out. "
     "Keep the conclusion's strength equal to what the sources support: if they disagree "
     "or one source rates the evidence as low certainty, say so, in Arabic too. "
+    "Base the headline on human meta-analyses or systematic reviews when present. "
+    "State explicitly when evidence comes only from animals or special populations such as "
+    "patients or students, and never present it as general population evidence. "
+    "Do not open with a firm yes/no or words such as 'consistently' unless the highest-credibility "
+    "sources agree; open with the conflict when they disagree. "
+    "Describe effect sizes honestly: standardized mean differences below 0.2 are negligible to small. "
+    "The word 'significant' means statistical significance only unless a practical effect is specified. "
+    "If the sources concern a different population, intervention or outcome than the question, "
+    f"reply exactly {NO_ANSWER_MARKER}. "
+    "If a provided source with credibility at least 3.5 reports a null or opposite result to the headline, "
+    "mention that result and cite the source explicitly. "
+    "When a source studies adults under 50, patients, students, or another population rather than the "
+    "population in the question, say that the evidence applies to that population only. "
 )
 
 TOPIC_SYSTEM_PROMPT = (
     "Turn the user's question into a short English research topic for searching "
     "academic papers and the web. "
     "The question may be in any language; the topic must always be in English. "
+    "Correct spelling mistakes and typographical errors before producing the topic. "
     "Rules: 2 to 8 words; a noun phrase, not a question or a command; remove "
     "first-person words and request wording such as 'my', 'give me', 'how can I', "
     "'advice'; keep the key subject and the field or population it concerns. "
@@ -76,16 +94,20 @@ TOPIC_SYSTEM_PROMPT = (
     "Examples: "
     "'how can i treat my child if he is starting teenage years' -> "
     "'parenting strategies for early adolescence'; "
+    "'what do metaanalysis say about creatine for strenth in expercined lifters' -> "
+    "'creatine meta-analysis strength trained athletes'; "
     "'give me some advices to be a master in making relationships' -> "
     "'interpersonal relationship building skills'."
 )
 
 
 def is_valid_topic(topic: str) -> bool:
+    topic = " ".join((topic or "").split())
     words = topic.split()
     return TOPIC_MIN_WORDS <= len(words) <= TOPIC_MAX_WORDS and "?" not in topic
 
 
+@lru_cache(maxsize=256)
 def extract_topic(query: str):
     for attempt in range(TOPIC_ATTEMPTS):
         try:
@@ -99,7 +121,7 @@ def extract_topic(query: str):
             logging.warning(f"Topic extraction failed: {type(e).__name__}: {e}")
             return None
         lines = text.strip().splitlines()
-        topic = lines[0].strip().strip("\"'").rstrip(".") if lines else ""
+        topic = " ".join(lines[0].strip().strip("\"'").rstrip(".").split()) if lines else ""
         if is_valid_topic(topic):
             return topic
         logging.warning(f"Rejected extracted topic (attempt {attempt + 1}/{TOPIC_ATTEMPTS}): {topic!r}")
@@ -126,7 +148,7 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
         chunk_data = metadata_store.get_chunk_by_position(position)
         if not chunk_data:
             continue
-        chunk_id, text, url, title, credibility_score, year, venue, doi, citation_count, pub_types, source_type, score_breakdown = chunk_data
+        chunk_id, text, url, title, credibility_score, year, venue, doi, citation_count, pub_types, source_type, score_breakdown, topic = chunk_data
         chunk_vector = faiss_index.index.reconstruct(position)
         similarity = max(cosine(query_vector, chunk_vector) for query_vector in vectors)
         if credibility_score is not None and credibility_score < MIN_CREDIBILITY:
@@ -146,11 +168,12 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
             "pub_types": pub_types,
             "source_type": source_type,
             "score_breakdown": score_breakdown,
+            "topic": topic,
             "similarity": round(similarity, 3),
             "combined_score": round(combined_score, 3),
         })
 
-    results.sort(key=lambda r: r["combined_score"], reverse=True)
+    results.sort(key=lambda r: r["similarity"], reverse=True)
     return results[:top_k]
 
 
@@ -204,9 +227,10 @@ def build_answer(query: str, results: list) -> str:
     answer = call_llm([
         {"role": "system", "content": ANSWER_SYSTEM_PROMPT},
         {"role": "user", "content": f"Question: {query}\n\nSources:\n{context}"},
-    ])
+    ], temperature=0)
     answer = re.sub(r"【(\d+)†[^】]*】", r"[\1]", answer)
     answer = re.sub(r"【(\d+)】", r"[\1]", answer)
+    answer = re.sub(r"\[(\d+)\s*,\s*(\d+(?:\s*,\s*\d+)*)\]", lambda m: "".join(f"[{number.strip()}]" for number in (m.group(1) + "," + m.group(2)).split(",")), answer)
     return answer
 
 
@@ -240,12 +264,44 @@ def attempt_research(query: str, topic: str = None, extracted_topic: str = None)
     return used_topic, "research_failed", notice, False
 
 
+def resolve_answer_topic(client_topic, research_topic_used, extracted_topic, results):
+    client_topic = " ".join((client_topic or "").split())[:CLIENT_TOPIC_MAX_CHARS]
+    if is_valid_topic(client_topic):
+        return client_topic
+
+    research_topic_used = " ".join((research_topic_used or "").split())
+    if is_valid_topic(research_topic_used):
+        return research_topic_used
+
+    extracted_topic = " ".join((extracted_topic or "").split())
+    if is_valid_topic(extracted_topic):
+        return extracted_topic
+
+    source_topics = Counter(
+        " ".join(str(result.get("topic") or "").split())
+        for result in results
+        if is_valid_topic(result.get("topic") or "")
+    )
+    if source_topics:
+        return source_topics.most_common(1)[0][0]
+    return None
+
+
+def build_retrieval_queries(query: str, extracted_topic: str | None) -> list[str]:
+    result = []
+    for value in (extracted_topic, query):
+        value = " ".join((value or "").split())
+        if value and value not in result:
+            result.append(value)
+    return result
+
+
 def answer_question(query: str, auto_research: bool = True, topic: str = None) -> dict:
-    is_non_ascii = not query.isascii()
-    extracted_topic = extract_topic(query) if is_non_ascii else None
-    retrieval_queries = [query, extracted_topic] if extracted_topic else [query]
+    extracted_topic = extract_topic(query)
+    retrieval_queries = build_retrieval_queries(query, extracted_topic)
     results = keep_relevant(retrieve(retrieval_queries))
-    used_topic = extracted_topic
+    used_topic = None
+    research_topic_used = None
 
     status = "not_needed"
     notice = None
@@ -253,6 +309,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
 
     if len(results) < MIN_GOOD_RESULTS and auto_research:
         used_topic, status, notice, ok = attempt_research(query, topic, extracted_topic)
+        research_topic_used = used_topic
         searched = True
         if ok:
             results = keep_relevant(retrieve([query, used_topic]))
@@ -263,6 +320,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
         answer = None
         if auto_research and not searched:
             used_topic, status, notice, ok = attempt_research(query, topic, extracted_topic)
+            research_topic_used = used_topic
             searched = True
             if ok:
                 results = keep_relevant(retrieve([query, used_topic]))
@@ -271,6 +329,8 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
                     if not is_no_answer(retry):
                         answer = retry
 
+    clean_topic = resolve_answer_topic(topic, research_topic_used, extracted_topic, results)
+
     if answer is None:
         if status == "researched":
             status = "searched_no_results"
@@ -278,7 +338,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
         return {
             "answer": "I couldn't find reliable sources that answer this yet.",
             "sources": [],
-            "topic": used_topic,
+            "topic": clean_topic,
             "research_status": status,
             "notice": notice,
         }
@@ -286,7 +346,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
     return {
         "answer": answer,
         "sources": cited_sources(answer, results),
-        "topic": used_topic,
+        "topic": clean_topic,
         "research_status": status,
         "notice": notice,
     }

@@ -1,12 +1,20 @@
 import sqlite3
 import datetime
 import json
+import os
 import re
+from pathlib import Path
+
+
+METADATA_DB_PATH = os.getenv("METADATA_DB_PATH", "metadata.db")
 
 
 class MetadataStore:
     def __init__(self):
-        connn = sqlite3.connect('metadata.db')
+        db_path = Path(METADATA_DB_PATH)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path = str(db_path)
+        connn = sqlite3.connect(db_path)
         cursor = connn.cursor()
         self.conn = connn
         self.cursor = cursor
@@ -113,7 +121,7 @@ class MetadataStore:
         self.cursor.execute(
             '''SELECT chunk_id, text, url, title, credibility_score,
                       year, venue, doi, citation_count, pub_types,
-                      source_type, score_breakdown
+                      source_type, score_breakdown, topic
                FROM chunks WHERE faiss_position = ?''',
             (faiss_position,)
         )
@@ -154,8 +162,8 @@ class MetadataStore:
 
     def get_subscription(self, topic):
         self.cursor.execute(
-            "SELECT topic, frequency, last_run FROM subscriptions WHERE topic = ?",
-            (topic,)
+            "SELECT topic, frequency, last_run FROM subscriptions WHERE lower(topic) = lower(?)",
+            (topic,),
         )
         return self.cursor.fetchone()
 

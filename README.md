@@ -1,5 +1,9 @@
 # research-coach
 
+[![CI](https://github.com/yousef-140/research-coach/actions/workflows/ci.yml/badge.svg)](https://github.com/yousef-140/research-coach/actions/workflows/ci.yml)
+
+[Repository](https://github.com/yousef-140/research-coach)
+
 An AI research assistant that answers your questions from recent papers and articles, with numbered sources and a credibility score for each one. Follow a topic and it keeps itself up to date.
 
 Works in Arabic and English with no translation layer.
@@ -13,6 +17,27 @@ Works in Arabic and English with no translation layer.
 5. **Scheduler** refreshes followed topics and saves a digest.
 
 Embeddings use `intfloat/multilingual-e5-small`. LLM calls go through one wrapper with automatic fallback (Gemini, then Groq).
+
+```mermaid
+flowchart LR
+    U[User] --> API[FastAPI]
+    API --> Coach[Coach]
+    Coach --> Retrieve[Retriever]
+    Retrieve --> Embed[Embedder]
+    Retrieve --> FAISS[(FAISS index)]
+    Retrieve --> DB[(metadata.db)]
+    Coach --> Answer[LLM answer with citations]
+
+    Scout[Scout] --> Curator[Curator]
+    Curator --> Embed
+    Curator --> FAISS
+    Curator --> DB
+    Scheduler[Scheduler] --> Scout
+    Scheduler --> Digest[Digest]
+
+    Critic[Critic] --> DB
+    Curator --> Critic
+```
 
 ## Setup
 
@@ -38,6 +63,47 @@ uvicorn coach_service.main:app
 
 Open `http://localhost:8000/` and enter an invite code.
 
+## Run with Docker
+
+```bash
+cp .env.example .env
+# Fill in the provider and application keys in .env.
+docker compose up --build
+```
+
+Open `http://localhost:8000/`. The `coach_state` named volume preserves `metadata.db` and `faiss_index.bin` under `/data` between restarts. A fresh volume starts with an empty library.
+
+To seed the library with demo topics:
+
+```bash
+docker compose run --rm research-coach python scripts/seed_demo_topics.py
+```
+
+On the first start, the embedding model `intfloat/multilingual-e5-small` is downloaded by Sentence Transformers. This download needs network access and may take several minutes; later starts reuse the cached model and local index data.
+
+## Deploying
+
+To deploy the application, you can use the provided Docker setup for a production-grade environment. Ensure that you have filled in all necessary keys and configurations in the `.env` file. Use the following command to build and start the application:
+
+```bash
+docker compose up -d --build
+```
+
+This will start the application in detached mode. You can check the logs with:
+
+```bash
+docker compose logs -f
+```
+
+Make sure to set up a reverse proxy and SSL termination in front of the application for a production deployment.
+
+Additional deployment guidance:
+
+- Run the application with one worker: `uvicorn coach_service.main:app --workers 1`. Rate limits and in-memory session state are process-local.
+- Mount persistent storage at `/data`; set `METADATA_DB_PATH=/data/metadata.db` and `FAISS_INDEX_PATH=/data/faiss_index.bin`.
+- Terminate TLS at a reverse proxy or platform load balancer, serve the application over HTTPS, and set `COOKIE_SECURE=1`.
+- Set `TRUST_CF_HEADER=1` only when traffic is exclusively routed through Cloudflare; otherwise leave it disabled.
+
 ## API
 
 All routes except `/`, `/health` and `/login` need an `X-API-Key` header (the web page gets it from the server after login).
@@ -51,6 +117,32 @@ All routes except `/`, `/health` and `/login` need an `X-API-Key` header (the we
 | `DELETE /subscribe/{topic}` | Unfollow a topic |
 | `GET /digest/{topic}` | Latest digest |
 | `GET /health` | Health check |
+
+## Configuration
+
+| Variable | Required | Purpose |
+|---|---:|---|
+| `GEMINI_API_KEY` | No | Gemini provider API key |
+| `GROQ_API_KEY` | No | Groq fallback provider API key |
+| `TAVILY_API_KEY` | No | Tavily web search API key |
+| `SEM_API_KEY` | No | Semantic Scholar API key |
+| `NCBI_API_KEY` | No | NCBI E-utilities API key |
+| `STRICT_ACADEMIC` | No | Restrict Tavily searches to academic domains when `1` |
+| `LLM_MODELS` | No | Comma-separated LiteLLM model fallback list |
+| `API_KEYS` | Yes | Comma-separated API keys accepted by the service |
+| `UI_API_KEY` | Yes | Web UI key; must also appear in `API_KEYS` |
+| `INVITE_CODES` | Yes | Comma-separated login invite codes |
+| `COOKIE_SECURE` | No | Set to `1` behind HTTPS so session cookies are Secure |
+| `TRUST_CF_HEADER` | No | Set to `1` only behind Cloudflare to trust `cf-connecting-ip` |
+| `EMBEDDER_MODEL` | No | Sentence Transformer embedding model |
+| `METADATA_DB_PATH` | No | SQLite metadata database path |
+| `FAISS_INDEX_PATH` | No | FAISS index file path |
+
+## Limitations
+
+- Q&A is single-turn; the API does not maintain conversation history.
+- The preloaded library is small and depends on the topics and sources already researched.
+- Credibility scores are heuristics, not evidence-of-effectiveness or ground-truth quality judgments.
 
 ## Notes
 

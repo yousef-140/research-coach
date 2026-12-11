@@ -7,3 +7,5 @@ requests
 sentence-transformers
 faiss-cpu
 apscheduler
+pytest
+ruff

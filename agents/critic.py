@@ -53,37 +53,36 @@ def build_context(chunk) -> str:
 
 def study_design_score(pub_types: list[str], title: str, text: str) -> tuple[float, str]:
     pub_text = " ".join(pub_types or []).lower()
+    title_text = (title or "").lower()
 
-    if re.search(r"\b(?:meta-analysis|systematic reviews?|systematic[- ]reviews?)\b", pub_text):
+    if re.search(r"\b(?:meta-analysis|systematic reviews?|systematic[- ]reviews?|network meta-analysis)\b", pub_text):
         return 1.5, "Meta-analysis or systematic review"
     if re.search(r"\b(?:randomized controlled trial|randomised controlled trial|rct)\b", pub_text):
         return 1.3, "Randomized controlled trial"
     if re.search(r"\b(?:cohort|observational|case-control|cross-sectional)\b", pub_text):
         return 0.9, "Cohort or observational study"
-    if re.search(r"\b(?:narrative review|review)\b", pub_text):
-        return 0.6, "Review article"
     if re.search(r"\b(?:news|blog|promotional|advertorial)\b", pub_text):
         return 0.2, "News, blog, or promotional content"
 
-    title_text = (title or "").lower()
-    if re.search(r"\b(?:meta-analysis|systematic reviews?|systematic[- ]reviews?)\b", title_text):
+    if re.search(r"\b(?:meta-analysis|systematic reviews?|systematic[- ]reviews?|network meta-analysis)\b", title_text):
         return 1.5, "Meta-analysis or systematic review"
     if re.search(r"\b(?:randomized controlled trial|randomised controlled trial|rct)\b", title_text):
         return 1.3, "Randomized controlled trial"
     if re.search(r"\b(?:cohort|observational|case-control|cross-sectional)\b", title_text):
         return 0.9, "Cohort or observational study"
-    if re.search(r"\b(?:narrative review|review)\b", title_text):
-        return 0.6, "Review article"
     if re.search(r"\b(?:news|blog|promotional|advertorial)\b", title_text):
         return 0.2, "News, blog, or promotional content"
 
     abstract = (text or "").lower()
     abstract_patterns = (
-        r"\bthis\s+(?:is\s+)?(?:a\s+)?(?:systematic review|meta-analysis)\b",
-        r"\bwe\s+(?:conducted|performed)\s+(?:a\s+)?(?:systematic review|meta-analysis)\b",
+        r"\b(?:this (?:is )?(?:a )?|we (?:conducted|performed) (?:a )?)(?:systematic review|meta-analysis|network meta-analysis)\b",
+        r"\b(?:this study (?:is|uses?)|we present) (?:a )?(?:systematic review|meta-analysis|network meta-analysis)\b",
     )
     if any(re.search(pattern, abstract) for pattern in abstract_patterns):
         return 1.5, "Meta-analysis or systematic review"
+
+    if re.search(r"\b(?:narrative review|review)\b", pub_text) or re.search(r"\b(?:narrative review|review)\b", title_text):
+        return 0.6, "Review article"
 
     return 0.4, "No strong study design specified"
 
