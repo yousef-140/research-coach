@@ -317,3 +317,12 @@ def test_answer_prompt_scope_guard_rule():
 
     assert "different population, intervention or outcome" in ANSWER_SYSTEM_PROMPT
     assert f"reply exactly {NO_ANSWER_MARKER}" in ANSWER_SYSTEM_PROMPT
+
+
+def test_answer_prompt_model_consistency_rules():
+    from coach_service.coach import ANSWER_SYSTEM_PROMPT
+
+    assert "Use advice mode only" in ANSWER_SYSTEM_PROMPT
+    assert "plain evidence questions" in ANSWER_SYSTEM_PROMPT
+    assert "credibility at least 3.5" in ANSWER_SYSTEM_PROMPT
+    assert "population only" in ANSWER_SYSTEM_PROMPT

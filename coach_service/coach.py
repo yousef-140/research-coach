@@ -45,8 +45,10 @@ ANSWER_SYSTEM_PROMPT = (
     f"If they do not address it at all, reply with exactly {NO_ANSWER_MARKER} and nothing else. "
     "Reply in the same language as the question. "
     "Start directly with the answer, with no preamble such as 'Based on the context'. "
-    "If the question asks for advice, start with the most important advice and make "
-    "every point an action the reader can take, not a description of a concept. "
+    "Use advice mode only when the question explicitly asks for advice or actions, including "
+    "phrases such as 'should I', 'how can I', 'give me advice', 'كيف أ', 'نصائح', or 'هل أتناول'. "
+    "For plain evidence questions such as 'does X work', 'what do meta-analyses say', or 'هل يحسن X', "
+    "return an evidence summary, not a directive to start or take X. "
     "Be practical and concise, using short paragraphs or a short list. "
     "Cite sources inline as [1], [2] matching the source numbers. "
     "Prefer higher-credibility sources, and mention credibility only when sources "
@@ -74,6 +76,10 @@ ANSWER_SYSTEM_PROMPT = (
     "The word 'significant' means statistical significance only unless a practical effect is specified. "
     "If the sources concern a different population, intervention or outcome than the question, "
     f"reply exactly {NO_ANSWER_MARKER}. "
+    "If a provided source with credibility at least 3.5 reports a null or opposite result to the headline, "
+    "mention that result and cite the source explicitly. "
+    "When a source studies adults under 50, patients, students, or another population rather than the "
+    "population in the question, say that the evidence applies to that population only. "
 )
 
 TOPIC_SYSTEM_PROMPT = (
