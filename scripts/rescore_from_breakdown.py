@@ -12,6 +12,7 @@ DB_PATH = Path(METADATA_DB_PATH)
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args()
 
 
@@ -52,6 +53,8 @@ def main():
         final_score = round(max(0.0, min(5.0, final_score)), 1)
 
         old_score_value = float(old_score) if old_score is not None else None
+        if args.dry_run and old_score_value == final_score:
+            continue
         print(f"{chunk_id} | {(title or '')[:45]} | {old_score_value} | {final_score}")
 
         breakdown["study_design"] = {"score": round(design, 1), "reason": reason}

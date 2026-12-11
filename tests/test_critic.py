@@ -22,6 +22,10 @@ from agents.critic import (
         ([], "A systematic review of sleep", "", 1.5, "Meta-analysis or systematic review"),
         ([], "Protein outcomes", "We conducted a systematic review of trials.", 1.5, "Meta-analysis or systematic review"),
         ([], "Unspecified study", "", 0.4, "No strong study design specified"),
+        (["Review"], "A Systematic Review and Network Meta-Analysis", "", 1.5, "Meta-analysis or systematic review"),
+        (["Review"], "Randomized controlled trial of creatine", "", 1.3, "Randomized controlled trial"),
+        (["Review"], "Protein outcomes", "The paper discusses a systematic review of trials.", 0.6, "Review article"),
+        (["Review"], "Protein outcomes", "This study is a systematic review of resistance training trials.", 1.5, "Meta-analysis or systematic review"),
     ],
 )
 def test_study_design_score(pub_types, title, text, expected_score, expected_reason):
