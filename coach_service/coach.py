@@ -133,8 +133,7 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
 
     metadata_store = MetadataStore()
     vectors = get_embedder().encode(queries, is_query=True)
-    canonical_vectors = vectors[:1]
-    distances, indices = faiss_index.search(canonical_vectors, top_k=top_k)
+    distances, indices = faiss_index.search(vectors, top_k=top_k)
 
     positions = {int(p) for row in indices for p in row if int(p) != -1}
 
@@ -168,7 +167,7 @@ def retrieve(queries: list[str], top_k: int = TOP_K) -> list:
             "combined_score": round(combined_score, 3),
         })
 
-    results.sort(key=lambda r: r["combined_score"], reverse=True)
+    results.sort(key=lambda r: r["similarity"], reverse=True)
     return results[:top_k]
 
 
