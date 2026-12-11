@@ -279,9 +279,18 @@ def resolve_answer_topic(client_topic, research_topic_used, extracted_topic, res
     return None
 
 
+def build_retrieval_queries(query: str, extracted_topic: str | None) -> list[str]:
+    result = []
+    for value in (extracted_topic, query):
+        value = " ".join((value or "").split())
+        if value and value not in result:
+            result.append(value)
+    return result
+
+
 def answer_question(query: str, auto_research: bool = True, topic: str = None) -> dict:
     extracted_topic = extract_topic(query)
-    retrieval_queries = [query, extracted_topic] if extracted_topic else [query]
+    retrieval_queries = build_retrieval_queries(query, extracted_topic)
     results = keep_relevant(retrieve(retrieval_queries))
     used_topic = None
     research_topic_used = None

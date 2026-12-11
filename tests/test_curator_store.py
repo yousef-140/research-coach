@@ -254,3 +254,12 @@ def test_build_answer_normalizes_citations(monkeypatch):
 
     assert captured["temperature"] == 0
     assert answer == "Evidence [1] and [2][3]."
+
+
+def test_build_retrieval_queries_uses_topic_and_question():
+    from coach_service.coach import build_retrieval_queries
+
+    assert build_retrieval_queries(
+        "هل يحسن الكرياتين القوة؟",
+        "creatine supplementation strength athletes",
+    ) == ["creatine supplementation strength athletes", "هل يحسن الكرياتين القوة؟"]
