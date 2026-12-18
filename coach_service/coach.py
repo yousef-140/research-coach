@@ -1,7 +1,6 @@
 import logging
 import numpy as np
 import re
-from collections import Counter
 from functools import lru_cache
 
 from dotenv import load_dotenv
@@ -277,13 +276,6 @@ def resolve_answer_topic(client_topic, research_topic_used, extracted_topic, res
     if is_valid_topic(extracted_topic):
         return extracted_topic
 
-    source_topics = Counter(
-        " ".join(str(result.get("topic") or "").split())
-        for result in results
-        if is_valid_topic(result.get("topic") or "")
-    )
-    if source_topics:
-        return source_topics.most_common(1)[0][0]
     return None
 
 
@@ -315,8 +307,9 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
             results = keep_relevant(retrieve([query, used_topic]))
 
     answer = build_answer(query, results) if results else None
+    llm_declined = answer is not None and is_no_answer(answer)
 
-    if answer is not None and is_no_answer(answer):
+    if llm_declined:
         answer = None
         if auto_research and not searched:
             used_topic, status, notice, ok = attempt_research(query, topic, extracted_topic)
@@ -341,6 +334,7 @@ def answer_question(query: str, auto_research: bool = True, topic: str = None) -
             "topic": clean_topic,
             "research_status": status,
             "notice": notice,
+            "refusal_reason": "llm_declined" if llm_declined else "no_sources",
         }
 
     return {

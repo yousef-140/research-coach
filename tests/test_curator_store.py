@@ -218,12 +218,54 @@ def test_answer_question_returns_clean_extracted_topic(monkeypatch):
     assert result["topic"] == "creatine strength trained athletes"
 
 
+def test_topic_suggestion_does_not_fall_back_to_stored_source_topic():
+    from coach_service.coach import resolve_answer_topic
+
+    result = resolve_answer_topic(
+        client_topic=None,
+        research_topic_used=None,
+        extracted_topic=None,
+        results=[{"topic": "an unrelated old topic"}],
+    )
+
+    assert result is None
+
+
+def test_answer_question_attributes_retrieval_and_llm_refusals(monkeypatch):
+    import coach_service.coach as coach
+
+    monkeypatch.setattr(coach, "extract_topic", lambda query: None)
+    monkeypatch.setattr(coach, "retrieve", lambda queries, top_k=5: [])
+    retrieval_result = coach.answer_question("question", auto_research=False)
+    assert retrieval_result["refusal_reason"] == "no_sources"
+
+    monkeypatch.setattr(
+        coach,
+        "retrieve",
+        lambda queries, top_k=5: [{"title": "Study", "similarity": 1.0}],
+    )
+    monkeypatch.setattr(coach, "build_answer", lambda query, results: "NO_ANSWER")
+    llm_result = coach.answer_question("question", auto_research=False)
+    assert llm_result["refusal_reason"] == "llm_declined"
+
+
 def test_subscription_lookup_is_case_insensitive(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     store = MetadataStore()
     store.add_subscription("Creatine Strength", "daily")
 
     assert store.get_subscription("creatine strength") is not None
+
+
+def test_metadata_store_reports_library_counts(tmp_path, monkeypatch):
+    db_path = tmp_path / "metadata.db"
+    monkeypatch.setattr(metadata_store_module, "METADATA_DB_PATH", str(db_path))
+    store = MetadataStore()
+    store.insert_chunk("one", "text", "https://one.example", "One", "sleep", 0)
+    store.insert_chunk("two", "text", "https://two.example", "Two", "sleep", 1)
+    store.insert_chunk("three", "text", "https://three.example", "Three", "nutrition", 2)
+
+    assert store.get_library_counts() == {"chunks": 3, "topics": 2}
 
 
 def test_strip_trailing_title_star():
