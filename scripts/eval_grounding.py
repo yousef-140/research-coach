@@ -5,11 +5,16 @@ import time
 from pathlib import Path
 
 from coach_service.coach import answer_question, is_no_answer
+from scripts.eval_metrics import (
+    NUMBER_PATTERN,
+    extract_number_tokens,
+    normalize_number,
+    unsupported_numbers as find_unsupported_numbers,
+)
 
 
 QUESTIONS_PATH = Path(__file__).resolve().parents[1] / "eval" / "questions.json"
 CITATION_PATTERN = re.compile(r"\[(\d+)\]")
-NUMBER_PATTERN = re.compile(r"(?<!\[)\b\d+(?:[.,]\d+)*\b(?!\])")
 NO_SOURCES_ANSWER = "I couldn't find reliable sources that answer this yet."
 
 
@@ -17,10 +22,6 @@ def percent(numerator: int, denominator: int) -> str:
     if denominator == 0:
         return "0.0%"
     return f"{100 * numerator / denominator:.1f}%"
-
-
-def normalize_number(value: str) -> str:
-    return value.replace(",", "").replace(" ", "")
 
 
 def source_summary(sources: list) -> str:
@@ -59,7 +60,11 @@ def answer_with_retries(question: str):
 
 
 def sentence_for_number(answer: str, number: str) -> str:
-    number_positions = [m.start() for m in re.finditer(re.escape(number), answer)]
+    number_positions = [
+        match.start()
+        for match in NUMBER_PATTERN.finditer(answer)
+        if normalize_number(match.group()) == number
+    ]
     if not number_positions:
         return ""
     position = number_positions[0]
@@ -71,11 +76,10 @@ def sentence_for_number(answer: str, number: str) -> str:
 
 
 def unsupported_numbers(answer: str, sources: list) -> list:
-    cited_text = "\n".join(str(source.get("text") or "") for source in sources)
-    normalized_cited_text = normalize_number(cited_text.lower())
+    source_texts = [str(source.get("text") or "") for source in sources]
     mismatches = []
-    for number in NUMBER_PATTERN.findall(answer):
-        if normalize_number(number.lower()) not in normalized_cited_text:
+    for number in find_unsupported_numbers(answer, source_texts):
+        if number:
             mismatches.append({
                 "number": number,
                 "sentence": sentence_for_number(answer, number),
@@ -157,11 +161,11 @@ def main() -> None:
                 citation_mapped += sum(int(number) in available_numbers for number in citation_numbers)
 
                 cited_text = "\n".join(str(source.get("text") or "") for source in sources)
-                normalized_cited_text = normalize_number(cited_text.lower())
-                answer_numbers = NUMBER_PATTERN.findall(answer)
+                source_numbers = set(extract_number_tokens(cited_text))
+                answer_numbers = extract_number_tokens(answer)
                 number_total += len(answer_numbers)
                 number_grounded += sum(
-                    normalize_number(number.lower()) in normalized_cited_text
+                    number in source_numbers
                     for number in answer_numbers
                 )
 
