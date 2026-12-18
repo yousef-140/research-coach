@@ -1,7 +1,6 @@
 import logging
 import numpy as np
 import re
-from collections import Counter
 from functools import lru_cache
 
 from dotenv import load_dotenv
@@ -277,13 +276,6 @@ def resolve_answer_topic(client_topic, research_topic_used, extracted_topic, res
     if is_valid_topic(extracted_topic):
         return extracted_topic
 
-    source_topics = Counter(
-        " ".join(str(result.get("topic") or "").split())
-        for result in results
-        if is_valid_topic(result.get("topic") or "")
-    )
-    if source_topics:
-        return source_topics.most_common(1)[0][0]
     return None
 
 

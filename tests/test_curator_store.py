@@ -218,6 +218,19 @@ def test_answer_question_returns_clean_extracted_topic(monkeypatch):
     assert result["topic"] == "creatine strength trained athletes"
 
 
+def test_topic_suggestion_does_not_fall_back_to_stored_source_topic():
+    from coach_service.coach import resolve_answer_topic
+
+    result = resolve_answer_topic(
+        client_topic=None,
+        research_topic_used=None,
+        extracted_topic=None,
+        results=[{"topic": "an unrelated old topic"}],
+    )
+
+    assert result is None
+
+
 def test_answer_question_attributes_retrieval_and_llm_refusals(monkeypatch):
     import coach_service.coach as coach
 
