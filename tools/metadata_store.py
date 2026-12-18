@@ -64,6 +64,12 @@ class MetadataStore:
         chunk_count, topic_count = self.cursor.fetchone()
         return {"chunks": chunk_count, "topics": topic_count}
 
+    def is_faiss_index_consistent(self, index):
+        self.cursor.execute("SELECT MAX(faiss_position) FROM chunks")
+        max_position = self.cursor.fetchone()[0]
+        metadata_count = (max_position + 1) if max_position is not None else 0
+        return metadata_count == index.ntotal
+
     def _ensure_chunk_columns(self):
         columns = {
             row[1]: row[1]
