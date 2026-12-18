@@ -97,6 +97,7 @@ def main() -> None:
         "in_scope": {"answered": 0, "no_answer": 0, "error": 0},
         "out_of_scope": {"answered": 0, "no_answer": 0, "error": 0},
     }
+    refusal_counts = {"no_sources": 0, "llm_declined": 0, "unknown": 0}
     unanswered_in_scope = []
     false_answers = []
     answered_rows = []
@@ -125,6 +126,8 @@ def main() -> None:
             sources = result.get("sources") or []
             if not answer.strip() or answer.strip() == NO_SOURCES_ANSWER or is_no_answer(answer) or not sources:
                 status = "no_answer"
+                reason = result.get("refusal_reason") or "unknown"
+                refusal_counts[reason if reason in refusal_counts else "unknown"] += 1
             else:
                 status = "answered"
 
@@ -181,6 +184,12 @@ def main() -> None:
         f"out_of_scope rows: answered={counts['out_of_scope']['answered']} "
         f"no_answer={counts['out_of_scope']['no_answer']} "
         f"error={counts['out_of_scope']['error']}"
+    )
+    print(
+        "Refusals: "
+        f"retrieval/no_sources={refusal_counts['no_sources']} | "
+        f"LLM declined={refusal_counts['llm_declined']} | "
+        f"unattributed={refusal_counts['unknown']}"
     )
 
     for group_name in ("in_scope", "out_of_scope"):
