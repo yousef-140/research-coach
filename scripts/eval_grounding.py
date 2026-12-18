@@ -9,6 +9,7 @@ from scripts.eval_metrics import (
     NUMBER_PATTERN,
     extract_number_tokens,
     normalize_number,
+    citation_number_checks,
     unsupported_numbers as find_unsupported_numbers,
 )
 
@@ -117,6 +118,11 @@ def main() -> None:
     citation_mapped = 0
     number_total = 0
     number_grounded = 0
+    per_citation_number_total = 0
+    per_citation_number_grounded = 0
+    uncited_number_total = 0
+    citation_number_mismatches = []
+    uncited_number_rows = []
 
     all_questions = [("in_scope", question) for question in in_scope] + [("out_of_scope", question) for question in out_of_scope]
     sleep_seconds = env_sleep_seconds()
@@ -182,6 +188,18 @@ def main() -> None:
                     number in source_numbers
                     for number in answer_numbers
                 )
+                number_mismatches, uncited_numbers = citation_number_checks(answer, sources)
+                cited_answer_number_pairs = sum(
+                    len(extract_number_tokens(sentence))
+                    * len(CITATION_PATTERN.findall(sentence))
+                    for sentence in re.split(r"(?<=[.!?])\s+|\n+", answer)
+                    if CITATION_PATTERN.search(sentence)
+                )
+                per_citation_number_total += cited_answer_number_pairs
+                per_citation_number_grounded += cited_answer_number_pairs - len(number_mismatches)
+                uncited_number_total += len(uncited_numbers)
+                citation_number_mismatches.extend((question, item) for item in number_mismatches)
+                uncited_number_rows.extend((question, item) for item in uncited_numbers)
 
         if index + 1 < len(all_questions):
             time.sleep(sleep_seconds)
@@ -241,16 +259,33 @@ def main() -> None:
                 f"cited_titles={json.dumps(mismatch['titles'], ensure_ascii=False)}"
             )
 
+    for question, mismatch in citation_number_mismatches:
+        print(
+            f"CITATION NUMBER MISMATCH | question={question} | citation=[{mismatch['citation']}] | "
+            f"number={mismatch['number']} | sentence={mismatch['sentence']}"
+        )
+    for question, item in uncited_number_rows:
+        print(
+            f"UNCITED NUMBER | question={question} | number={item['number']} | "
+            f"sentence={item['sentence']}"
+        )
+
     print(
         f"Citations mapped to returned sources: "
         f"{percent(citation_mapped, citation_total)} ({citation_mapped}/{citation_total}) "
         f"over {counts['in_scope']['answered']} answered in-scope questions"
     )
     print(
-        f"Numbers found in cited-source text: "
+        f"Numbers found in any returned-source text: "
         f"{percent(number_grounded, number_total)} ({number_grounded}/{number_total}) "
         f"over {counts['in_scope']['answered']} answered in-scope questions"
     )
+    print(
+        f"Cited-sentence numbers found in their cited source: "
+        f"{percent(per_citation_number_grounded, per_citation_number_total)} "
+        f"({per_citation_number_grounded}/{per_citation_number_total})"
+    )
+    print(f"Numbers in uncited sentences: {uncited_number_total}")
 
 
 if __name__ == "__main__":
