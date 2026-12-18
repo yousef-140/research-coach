@@ -127,56 +127,67 @@ def fetch_tavily(query: str) -> list[Source]:
     return sources
 
 
+def parse_pubmed_article(article) -> dict:
+    """Metadata of one <PubmedArticle> element."""
+    year_text = article.findtext(".//PubDate/Year") or article.findtext(".//PubDate/MedlineDate") or ""
+    year_match = re.match(r"\d{4}", year_text.strip())
+    # Full path: a bare .//ArticleId can match a DOI from the reference list.
+    doi = article.findtext("PubmedData/ArticleIdList/ArticleId[@IdType='doi']")
+    return {
+        "year": int(year_match.group()) if year_match else None,
+        "venue": element_text(article.find(".//Journal/Title")) or None,
+        "doi": doi,
+        "pub_types": [element_text(node) for node in article.findall(".//PublicationType")],
+    }
+
+
+def pubmed_abstract(article) -> str:
+    """Join all abstract sections, keeping labels such as RESULTS."""
+    parts = []
+    for node in article.findall(".//Abstract/AbstractText"):
+        text = element_text(node)
+        if not text:
+            continue
+        label = node.get("Label")
+        parts.append(f"{label}: {text}" if label else text)
+    return " ".join(parts)
+
+
 def fetch_pubmed(query: str) -> list[Source]:
-    params = {"db": "pubmed", "term": query, "retmax": MAX_SOURCES_PER_QUERY, "retmode": "json"}
-    api_key = os.getenv("NCBI_API_KEY")
-    if api_key:
-        params["api_key"] = api_key
-    search = requests.get(
+    auth = {}
+    if os.getenv("NCBI_API_KEY"):
+        auth["api_key"] = os.getenv("NCBI_API_KEY")
+
+    search = _ncbi_request(
         "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
-        params=params,
-        timeout=REQUEST_TIMEOUT,
+        {"db": "pubmed", "term": query, "retmax": MAX_SOURCES_PER_QUERY,
+         "retmode": "json", "sort": "relevance", **auth},
     )
-    search.raise_for_status()
-    if not api_key:
-        time.sleep(0.34)
     ids = search.json().get("esearchresult", {}).get("idlist", [])
     if not ids:
         return []
-    fetch_params = {"db": "pubmed", "id": ",".join(ids), "retmode": "xml"}
-    if api_key:
-        fetch_params["api_key"] = api_key
-    response = requests.get(
+
+    response = _ncbi_request(
         "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
-        params=fetch_params,
-        timeout=REQUEST_TIMEOUT,
+        {"db": "pubmed", "id": ",".join(ids), "retmode": "xml", **auth},
     )
-    response.raise_for_status()
+    root = ET.fromstring(response.content)
 
     sources = []
-    for article in response.json().get("result", {}).values():
-        if not isinstance(article, dict):
-            continue
-        pmid = article.get("uid")
-        title = article.get("title")
-        abstract = article.get("abstract")
-        year = article.get("pubdate", "").split()[0]
-        journal = article.get("source")
-        doi = article.get("elocationid")
-        if doi and not doi.startswith("http"):
-            doi = f"https://doi.org/{doi}"
+    for article in root.findall("PubmedArticle"):
+        pmid = article.findtext("MedlineCitation/PMID")
+        title = element_text(article.find(".//ArticleTitle"))
+        abstract = pubmed_abstract(article)
         if not (pmid and title and abstract):
             continue
         sources.append(Source(
-            title=clean_text(title),
+            title=title,
             url=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
-            content=clean_text(abstract)[:MAX_CHARS_PER_SOURCE],
+            content=abstract[:MAX_CHARS_PER_SOURCE],
             source_type=SourceType.ACADEMIC,
-            year=int(year) if year and year.isdigit() else None,
-            venue=journal,
-            doi=doi,
+            **parse_pubmed_article(article),
         ))
-    return sources[:MAX_SOURCES_PER_QUERY]
+    return sources
 
 
 def generate_queries(topic: str) -> list[str]:
@@ -281,16 +292,7 @@ def resolve_ncbi_metadata(url: str) -> dict:
     if article is None:
         return {}
 
-    year_text = article.findtext(".//PubDate/Year")
-    venue = element_text(article.find(".//Journal/Title")) or None
-    doi = article.findtext(".//ArticleId[@IdType='doi']")
-    pub_types = [element_text(node) for node in article.findall(".//PublicationType")]
-    return {
-        "year": int(year_text) if year_text and year_text.isdigit() else None,
-        "venue": venue,
-        "doi": doi,
-        "pub_types": pub_types,
-    }
+    return parse_pubmed_article(article)
 
 
 if __name__ == "__main__":
