@@ -89,6 +89,17 @@ def unsupported_numbers(answer: str, sources: list) -> list:
 
 
 def main() -> None:
+    from tools.metadata_store import MetadataStore
+
+    library_counts = MetadataStore().get_library_counts()
+    print(
+        f"Library: chunks={library_counts['chunks']} | "
+        f"distinct topics={library_counts['topics']}"
+    )
+    if library_counts["chunks"] == 0:
+        print("Library is empty. Run scripts/seed_demo_topics.py before evaluation.")
+        return
+
     groups = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
     in_scope = groups["in_scope"]
     out_of_scope = groups["out_of_scope"]

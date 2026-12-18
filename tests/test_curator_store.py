@@ -244,6 +244,17 @@ def test_subscription_lookup_is_case_insensitive(tmp_path, monkeypatch):
     assert store.get_subscription("creatine strength") is not None
 
 
+def test_metadata_store_reports_library_counts(tmp_path, monkeypatch):
+    db_path = tmp_path / "metadata.db"
+    monkeypatch.setattr(metadata_store_module, "METADATA_DB_PATH", str(db_path))
+    store = MetadataStore()
+    store.insert_chunk("one", "text", "https://one.example", "One", "sleep", 0)
+    store.insert_chunk("two", "text", "https://two.example", "Two", "sleep", 1)
+    store.insert_chunk("three", "text", "https://three.example", "Three", "nutrition", 2)
+
+    assert store.get_library_counts() == {"chunks": 3, "topics": 2}
+
+
 def test_strip_trailing_title_star():
     assert strip_trailing_title_star("Meditative Therapies*") == "Meditative Therapies"
     assert strip_trailing_title_star("Protein Review ***") == "Protein Review"

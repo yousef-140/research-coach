@@ -57,6 +57,13 @@ class MetadataStore:
             finished_at TEXT DEFAULT NULL)''')
         self.conn.commit()
 
+    def get_library_counts(self):
+        self.cursor.execute(
+            "SELECT COUNT(*), COUNT(DISTINCT topic) FROM chunks"
+        )
+        chunk_count, topic_count = self.cursor.fetchone()
+        return {"chunks": chunk_count, "topics": topic_count}
+
     def _ensure_chunk_columns(self):
         columns = {
             row[1]: row[1]
